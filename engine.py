@@ -3,8 +3,11 @@
 Per-piece pricing rules:
   - bosta_waybill : first 20 kg = 1 waybill, then a NEW waybill per started 20 kg block
   - bolesa_perkg  : first 5 kg = band price, then +EGP per kg above 5
-  - flat          : band price only (Forward Delivery, Ober, Aramex ...)
+  - flat          : band price only (Aramex, Ober, Bosta, Bolesa base)
   - max_weight    : courier blocked if ANY piece >= max_weight (ARRIVE, J&T = 5 kg)
+
+Forward Delivery is NOT a courier — removed.
+Tarek Sami (Aramex vendor) and ARAMEX New — removed.
 """
 import math
 
@@ -23,7 +26,6 @@ def band_of(weight):
 
 
 def piece_weights(total_weight, pieces, manual=None):
-    """Manual list wins; otherwise split evenly."""
     if manual:
         return [float(w) for w in manual]
     pieces = max(1, int(pieces))
@@ -33,7 +35,6 @@ def piece_weights(total_weight, pieces, manual=None):
 
 def _price_one_piece(courier, gov, weight):
     """Return (fee, explanation, blocked_reason or None)."""
-    # hard per-courier weight limit
     lim = courier.get("max_weight_exclusive")
     if lim is not None and weight >= lim:
         return None, None, f"piece {weight:.2f} kg >= limit {lim} kg"
@@ -46,7 +47,6 @@ def _price_one_piece(courier, gov, weight):
 
     mode = courier.get("over_mode", "flat")
 
-    # ---- Bosta: new waybill every N kg
     if mode == "waybill":
         n = courier.get("over_threshold_kg") or 20
         if n <= 0:
@@ -56,7 +56,6 @@ def _price_one_piece(courier, gov, weight):
         txt = f"band {band} price {base:.2f} x {waybills} waybill(s) (every {n:g} kg) = {fee:.2f}"
         return fee, txt, None
 
-    # ---- Bolesa: first 5 kg, then +per kg
     if mode == "per_kg":
         thr = courier.get("over_threshold_kg") or 5
         perkg = courier.get("over_price_per_kg") or 0
@@ -65,14 +64,12 @@ def _price_one_piece(courier, gov, weight):
         txt = f"band {band} price {base:.2f} + {extra_kg:.2f} kg x {perkg:g} = {fee:.2f}"
         return fee, txt, None
 
-    # ---- blocked above threshold (not used if max_weight set, but kept)
     if mode == "blocked":
         thr = courier.get("over_threshold_kg") or 0
         if weight > thr:
             return None, None, f"weight {weight:.2f} kg > blocked threshold {thr:g} kg"
         return base, f"band {band} price {base:.2f}", None
 
-    # ---- flat
     return base, f"band {band} price {base:.2f}", None
 
 
@@ -93,7 +90,6 @@ def _surcharge(courier, order_value):
 
 
 def compare(couriers, gov, weights, order_value):
-    """Return (ok_list_sorted, blocked_list)."""
     ok, bad = [], []
     for name, c in couriers.items():
         if not c.get("enabled", True):
