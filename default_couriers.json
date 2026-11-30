@@ -123,22 +123,5 @@
       "Sohag":       {"0-2": null, "2-5": 102.12, "5-20": 261.43, "20+": 852.09},
       "Suez":        {"0-2": 79.42, "2-5": null, "5-20": null, "20+": null}
     }
-  },
-  "Ober": {
-    "name": "Ober",
-    "enabled": true,
-    "notes": "أوبر — متوسط سعر الأوردر الفعلي لكل (منطقة + band) من شيت اوبر — 3 مناطق بس",
-    "max_weight_exclusive": null,
-    "over_mode": "flat",
-    "over_threshold_kg": 0,
-    "over_price_per_kg": 0,
-    "fixed_per_piece": 0,
-    "fixed_per_order": 0,
-    "surcharges": [],
-    "prices": {
-      "Cairo":    {"0-2": 22.46, "2-5": 44.70, "5-20": 98.82, "20+": 164.23},
-      "Giza":     {"0-2": 89.08, "2-5": 12.12, "5-20": 70.69, "20+": 245.91},
-      "Qalyubia": {"0-2": null, "2-5": 7.78, "5-20": 206.67, "20+": null}
-    }
   }
 }
