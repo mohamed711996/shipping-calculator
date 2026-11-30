@@ -1,0 +1,158 @@
+{
+  "Bosta": {
+    "name": "Bosta",
+    "enabled": true,
+    "notes": "بوسطة — 20 كجم/بوليصة، بعد كده بوليصة جديدة",
+    "max_weight_exclusive": null,
+    "over_mode": "waybill",
+    "over_threshold_kg": 20,
+    "over_price_per_kg": 4,
+    "fixed_per_piece": 0,
+    "fixed_per_order": 0,
+    "surcharges": [
+      {"min_order_value": 3000, "percent": 1.0, "fixed": 0, "apply_on": "whole"},
+      {"min_order_value": 4000, "percent": 0.5, "fixed": 0, "apply_on": "whole"},
+      {"min_order_value": 10000, "percent": 1.5, "fixed": 0, "apply_on": "whole"}
+    ],
+    "prices": {
+      "Cairo":       {"0-2": 85, "2-5": 85, "5-20": 85, "20+": 85},
+      "Giza":        {"0-2": 85, "2-5": 85, "5-20": 85, "20+": 85},
+      "Alexandria":  {"0-2": 102, "2-5": 102, "5-20": 102, "20+": 102},
+      "Delta":       {"0-2": 102, "2-5": 102, "5-20": 102, "20+": 102},
+      "Sohag":       {"0-2": 117, "2-5": 117, "5-20": 117, "20+": 117},
+      "Aswan":       {"0-2": 150, "2-5": 150, "5-20": 150, "20+": 150},
+      "Sina":        {"0-2": 170, "2-5": 170, "5-20": 170, "20+": 170}
+    }
+  },
+  "Bolesa": {
+    "name": "Bolesa",
+    "enabled": true,
+    "notes": "بوليصا — أول 5 كجم بسعر الباند، بعد كده +4 ج/كجم",
+    "max_weight_exclusive": null,
+    "over_mode": "per_kg",
+    "over_threshold_kg": 5,
+    "over_price_per_kg": 4,
+    "fixed_per_piece": 0,
+    "fixed_per_order": 0,
+    "surcharges": [],
+    "prices": {
+      "Cairo":       {"0-2": 85, "2-5": 85, "5-20": 85, "20+": 85},
+      "Giza":        {"0-2": 85, "2-5": 85, "5-20": 85, "20+": 85},
+      "Alexandria":  {"0-2": 102, "2-5": 102, "5-20": 102, "20+": 102},
+      "Delta":       {"0-2": 102, "2-5": 102, "5-20": 102, "20+": 102},
+      "Sohag":       {"0-2": 117, "2-5": 117, "5-20": 117, "20+": 117},
+      "Aswan":       {"0-2": 150, "2-5": 150, "5-20": 150, "20+": 150},
+      "Sina":        {"0-2": 170, "2-5": 170, "5-20": 170, "20+": 170}
+    }
+  },
+  "ARRIVE": {
+    "name": "ARRIVE",
+    "enabled": true,
+    "notes": "ARRIVE — حد أقصى 5 كجم، فوق كده مش متاح",
+    "max_weight_exclusive": 5,
+    "over_mode": "flat",
+    "over_threshold_kg": 0,
+    "over_price_per_kg": 0,
+    "fixed_per_piece": 0,
+    "fixed_per_order": 0,
+    "surcharges": [
+      {"min_order_value": 5000, "percent": 1.0, "fixed": 0, "apply_on": "whole"}
+    ],
+    "prices": {
+      "Cairo":       {"0-2": 60, "2-5": 60, "5-20": null, "20+": null},
+      "Giza":        {"0-2": 60, "2-5": 60, "5-20": null, "20+": null},
+      "Alexandria":  {"0-2": 60, "2-5": 60, "5-20": null, "20+": null},
+      "Delta":       {"0-2": 70, "2-5": 70, "5-20": null, "20+": null},
+      "Suez":        {"0-2": 80, "2-5": 80, "5-20": null, "20+": null},
+      "Aswan":       {"0-2": 100, "2-5": 100, "5-20": null, "20+": null},
+      "Sina":        {"0-2": 120, "2-5": 120, "5-20": null, "20+": null}
+    }
+  },
+  "J&T": {
+    "name": "J&T",
+    "enabled": true,
+    "notes": "J&T — حد أقصى 5 كجم، فوق كده مش متاح",
+    "max_weight_exclusive": 5,
+    "over_mode": "flat",
+    "over_threshold_kg": 0,
+    "over_price_per_kg": 0,
+    "fixed_per_piece": 0,
+    "fixed_per_order": 0,
+    "surcharges": [
+      {"min_order_value": 2000, "percent": 1.0, "fixed": 0, "apply_on": "whole"}
+    ],
+    "prices": {
+      "Cairo":       {"0-2": 65, "2-5": 65, "5-20": null, "20+": null},
+      "Giza":        {"0-2": 65, "2-5": 65, "5-20": null, "20+": null},
+      "Alexandria":  {"0-2": 65, "2-5": 65, "5-20": null, "20+": null},
+      "Suez":        {"0-2": 75, "2-5": 75, "5-20": null, "20+": null},
+      "Delta":       {"0-2": 75, "2-5": 75, "5-20": null, "20+": null},
+      "Sohag":       {"0-2": 85, "2-5": 85, "5-20": null, "20+": null},
+      "Sina":        {"0-2": 125, "2-5": 125, "5-20": null, "20+": null}
+    }
+  },
+  "Forward Delivery": {
+    "name": "Forward Delivery",
+    "enabled": true,
+    "notes": "الشركة القديمة — سعر ثابت حسب المنطقة (Incl. 14% VAT)",
+    "max_weight_exclusive": null,
+    "over_mode": "flat",
+    "over_threshold_kg": 0,
+    "over_price_per_kg": 0,
+    "fixed_per_piece": 0,
+    "fixed_per_order": 0,
+    "surcharges": [],
+    "prices": {
+      "Cairo":       {"0-2": 92.36, "2-5": 92.36, "5-20": 92.36, "20+": 92.36},
+      "Giza":        {"0-2": 92.36, "2-5": 92.36, "5-20": 92.36, "20+": 92.36},
+      "Alexandria":  {"0-2": 98.06, "2-5": 98.06, "5-20": 98.06, "20+": 98.06},
+      "Delta":       {"0-2": 107.18, "2-5": 107.18, "5-20": 107.18, "20+": 107.18},
+      "Sohag":       {"0-2": 126.56, "2-5": 126.56, "5-20": 126.56, "20+": 126.56},
+      "Aswan":       {"0-2": 144.80, "2-5": 144.80, "5-20": 144.80, "20+": 144.80},
+      "North Coast": {"0-2": 149.36, "2-5": 149.36, "5-20": 149.36, "20+": 149.36},
+      "Sina":        {"0-2": 167.60, "2-5": 167.60, "5-20": 167.60, "20+": 167.60}
+    }
+  },
+  "Ober": {
+    "name": "Ober",
+    "enabled": true,
+    "notes": "أوبر — الأسعار placeholder، عدّلها من الشيت",
+    "max_weight_exclusive": null,
+    "over_mode": "flat",
+    "over_threshold_kg": 0,
+    "over_price_per_kg": 0,
+    "fixed_per_piece": 0,
+    "fixed_per_order": 0,
+    "surcharges": [],
+    "prices": {
+      "Cairo":       {"0-2": 0, "2-5": 0, "5-20": 0, "20+": 0},
+      "Giza":        {"0-2": 0, "2-5": 0, "5-20": 0, "20+": 0},
+      "Alexandria":  {"0-2": 0, "2-5": 0, "5-20": 0, "20+": 0},
+      "Delta":       {"0-2": 0, "2-5": 0, "5-20": 0, "20+": 0},
+      "Sohag":       {"0-2": 0, "2-5": 0, "5-20": 0, "20+": 0},
+      "Aswan":       {"0-2": 0, "2-5": 0, "5-20": 0, "20+": 0},
+      "Sina":        {"0-2": 0, "2-5": 0, "5-20": 0, "20+": 0}
+    }
+  },
+  "Aramex": {
+    "name": "Aramex",
+    "enabled": true,
+    "notes": "أرامكس (aramex Analyst) — الأسعار placeholder، عدّلها من الشيت",
+    "max_weight_exclusive": null,
+    "over_mode": "flat",
+    "over_threshold_kg": 0,
+    "over_price_per_kg": 0,
+    "fixed_per_piece": 0,
+    "fixed_per_order": 0,
+    "surcharges": [],
+    "prices": {
+      "Cairo":       {"0-2": 0, "2-5": 0, "5-20": 0, "20+": 0},
+      "Giza":        {"0-2": 0, "2-5": 0, "5-20": 0, "20+": 0},
+      "Alexandria":  {"0-2": 0, "2-5": 0, "5-20": 0, "20+": 0},
+      "Delta":       {"0-2": 0, "2-5": 0, "5-20": 0, "20+": 0},
+      "Sohag":       {"0-2": 0, "2-5": 0, "5-20": 0, "20+": 0},
+      "Aswan":       {"0-2": 0, "2-5": 0, "5-20": 0, "20+": 0},
+      "Sina":        {"0-2": 0, "2-5": 0, "5-20": 0, "20+": 0}
+    }
+  }
+}
