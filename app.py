@@ -349,11 +349,15 @@ with tab_old:
 
                 totals = result[result["State"] == "Grand Total"]
                 if not totals.empty:
-                    best = totals.sort_values("Saving", ascending=False).iloc[0]
+                    best = totals.sort_values("Cost saving (EGP)", ascending=False).iloc[0]
                     st.metric(
-                        "أفضل توفير إجمالي",
-                        f"{best['Saving']:,.0f} EGP",
-                        f"سيناريو {best['Scenario']} — نسبة توفير {best['Saving %']:.1f}%",
+                        "أفضل توفير إجمالي (من التكلفة القديمة)",
+                        f"{best['Cost saving (EGP)']:,.0f} EGP",
+                        f"سيناريو {best['Scenario']} — {best['Cost saving %']:.1f}% من إجمالي التكلفة القديمة",
+                    )
+                    st.caption(
+                        f"توفير على الشركة: {best['Saving']:,.0f} EGP "
+                        f"({best['Saving % (on company)']:.1f}% من اللي الشركة كانت بتتحمله)"
                     )
 
                 st.download_button(
@@ -389,7 +393,9 @@ Extra fee per extra customer. `trip_type` = دبابة أو نقل. الـ Calcu
 - **أي شركة قديمة تانية** → فيندور (وزن إجمالي + 15 كجم ثابتة لكل نقلة).
 - المقارنة العادلة: `min(القديمة, الجديدة)` — لو القديمة أرخص تفضل (`Best option = "Old (keep)"`).
 - سيناريوهات 0.9% / 0.8% / 0.3% لنسبة اللي الشركة بتتحمله من سعر الأوردر.
-- الملخص فيه: `Avg customer pays (per order)` و `Avg company pays (per order)` و `Customer pays %`.
+- الملخص فيه: `Cost saving (EGP)` + `Cost saving %` (من إجمالي التكلفة القديمة)،
+  و `Saving` + `Saving % (on company)` (من اللي الشركة كانت بتتحمله)،
+  و `Avg customer pays (per order)` + `Avg company pays (per order)` + `Customer pays %`.
 - التفاصيل مخفية ورا زرار.
 
 **Removed:** Forward Delivery, Ober, Tarek Sami (vendor), ARAMEX New.
