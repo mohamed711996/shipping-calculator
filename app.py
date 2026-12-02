@@ -11,7 +11,6 @@ BANDS = engine.BANDS
 NEW = "➕ New courier"
 TRIP_TYPES = ["دبابة", "نقل"]
 
-# كل محافظات مصر (للفيندور)
 EGYPT_GOVS = [
     "Cairo", "Giza", "Alexandria", "Al Sharqia", "Asyut", "Beheira", "Beni Suef",
     "Dakahlia", "Faiyum", "Gharbia", "Hurghada", "Ismailia", "Kafr el-Sheikh",
@@ -22,7 +21,6 @@ EGYPT_GOVS = [
 st.set_page_config(page_title="Shipping calculator", page_icon="📦", layout="wide")
 
 
-# ------------------------------------------------------------------ data
 def load_defaults():
     with open(DEFAULT_FILE, encoding="utf-8") as f:
         return json.load(f)
@@ -66,7 +64,7 @@ def flash(msg):
     st.session_state["flash"] = msg
 
 
-# ------------------------------------------------------------------ sidebar
+# ---------------- sidebar
 with st.sidebar:
     st.header("Couriers in the comparison")
     for name, c in couriers.items():
@@ -95,10 +93,11 @@ if st.session_state.get("flash"):
     st.success(st.session_state.pop("flash"))
 
 st.title("📦 Shipping calculator — couriers + vendors")
-tab_calc, tab_edit, tab_help = st.tabs(["Calculator", "Edit / add", "Help"])
+tab_calc, tab_edit, tab_old, tab_help = st.tabs(
+    ["Calculator", "Edit / add", "Old data analysis", "Help"])
 
 
-# ------------------------------------------------------------------ calculator
+# ---------------- calculator
 with tab_calc:
     govs = all_governorates()
     c1, c2, c3 = st.columns(3)
@@ -165,7 +164,7 @@ with tab_calc:
                      hide_index=True, use_container_width=True)
 
 
-# ------------------------------------------------------------------ edit / add
+# ---------------- edit / add
 with tab_edit:
     st.write("Add or edit a courier or a vendor. Vendor = per-trip pricing per governorate; courier = per-piece pricing.")
     sel = st.selectbox("Entry", list(couriers.keys()) + [NEW])
@@ -190,7 +189,6 @@ with tab_edit:
         enabled = st.checkbox("Included in comparisons", value=cur.get("enabled", True))
         notes = st.text_area("Notes", value=cur.get("notes", ""))
 
-        # ---- vendor fields
         if kind == "vendor":
             st.subheader("Vendor — trip cost and customer limit per governorate")
             st.caption("Trip cost is charged once per trip (any number of pieces). "
@@ -216,8 +214,6 @@ with tab_edit:
                 })
             trip_type = st.selectbox("Trip type", TRIP_TYPES,
                                      index=TRIP_TYPES.index(cur.get("trip_type")) if cur.get("trip_type") in TRIP_TYPES else 0)
-
-        # ---- courier fields
         else:
             st.subheader("Weight rules (per piece)")
             w1, w2 = st.columns(2)
@@ -275,7 +271,7 @@ with tab_edit:
                             continue
                         tc = r.get("Trip cost (EGP)")
                         if pd.isna(tc):
-                            continue  # فاضي = المحافظة مش متاحة
+                            continue
                         mx = r.get("Max customers")
                         ex = r.get("Extra fee per extra customer (EGP)")
                         trip_costs[g] = {
@@ -325,18 +321,69 @@ with tab_edit:
             st.rerun()
 
 
-# ------------------------------------------------------------------ help
+# ---------------- old data analysis
+with tab_old:
+    st.write("ارفع ملف الأوردرات القديمة (Excel أو CSV) بنفس أسماء الأعمدة.")
+    up = st.file_uploader("Old data file", type=["xlsx", "xls", "csv"], key="old_data")
+    scenarios = st.multiselect(
+        "نسبة اللي الشركة بتتحمله من سعر الأوردر",
+        [0.009, 0.008, 0.003],
+        default=[0.009, 0.008, 0.003],
+        format_func=lambda x: f"{x*100:.1f}%",
+    )
+    if up is not None:
+        try:
+            if up.name.endswith(".csv"):
+                odf = pd.read_csv(up)
+            else:
+                odf = pd.read_excel(up, sheet_name=0)
+            result, detail = engine.analyze_old_data(couriers, odf, tuple(scenarios) or (0.009,))
+
+            if result.empty:
+                st.warning("الملف فاضي أو الأعمدة مش مطابقة.")
+            else:
+                st.subheader("📊 ملخص التوفير لكل محافظة × سيناريو")
+                st.dataframe(result, hide_index=True, use_container_width=True)
+
+                totals = result[result["State"] == "Grand Total"]
+                if not totals.empty:
+                    best = totals.sort_values("Saving", ascending=False).iloc[0]
+                    st.metric(
+                        "أفضل توفير إجمالي",
+                        f"{best['Saving']:,.0f} EGP",
+                        f"سيناريو {best['Scenario']} — نسبة توفير {best['Saving %']:.1f}%",
+                    )
+
+                st.download_button(
+                    "Download summary (CSV)",
+                    result.to_csv(index=False),
+                    file_name="savings_by_governorate.csv")
+
+                st.divider()
+                with st.expander("🔍 عرض التفاصيل الكاملة (كل أوردر + الشركة الفايزة)"):
+                    if detail.empty:
+                        st.info("مفيش تفاصيل متاحة.")
+                    else:
+                        st.dataframe(detail, hide_index=True, use_container_width=True)
+                        st.download_button(
+                            "Download details (CSV)",
+                            detail.to_csv(index=False),
+                            file_name="savings_details.csv")
+        except Exception as e:
+            st.error(f"خطأ في قراءة الملف: {e}")
+
+
+# ---------------- help
 with tab_help:
     st.markdown("""
 **Courier (شركة شحن):** per-piece pricing. Bosta = new waybill every 20 kg; Bolesa = first 5 kg then +4 EGP/kg;
 ARRIVE / J&T max 5 kg per piece; Aramex = flat average per region+band.
 
-**Vendor (فيندور):** per-trip pricing. لكل محافظة:
-- **Trip cost** = سعر النقلة (مرة واحدة مهما كان عدد البيسات). فاضي = مش متاح.
-- **Max customers** = الحد الأقصى للعملاء في النقلة حسب التعاقد. فاضي = مفيش حد.
-- **Extra fee per extra customer** = الزيادة لكل عميل فوق الحد.
+**Vendor (فيندور):** per-trip pricing. لكل محافظة: Trip cost (فاضي = مش متاح), Max customers (فاضي = مفيش حد),
+Extra fee per extra customer. `trip_type` = دبابة أو نقل.
 
-`trip_type` = دبابة أو نقل.
+**Old data analysis:** يرفع ملف الأوردرات القديمة، يحسب لكل أوردر أرخص شركة، ثم ملخص لكل محافظة × سيناريو
+(0.9% / 0.8% / 0.3% نسبة اللي الشركة بتتحمله من سعر الأوردر). التفاصيل مخفية ورا زرار.
 
 **Removed:** Forward Delivery, Ober, Tarek Sami (vendor), ARAMEX New.
 """)
