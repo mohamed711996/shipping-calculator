@@ -2,8 +2,8 @@
 
 Two courier types:
   - "courier" : per-piece pricing (Bosta waybill, Bolesa per-kg, ARRIVE/J&T max 5 kg, Aramex flat avg)
-  - "vendor"  : per-trip pricing. Fixed trip cost + extra fee per customer above max_customers.
-                capacity_per_trip / dimensions are reserved for later use.
+  - "vendor"  : per-trip pricing. Trip cost is per governorate (trip_costs grid).
+                Extra fee per customer above max_customers. Any number of pieces = one trip.
 
 Removed: Forward Delivery, Ober, Tarek Sami (vendor), ARAMEX New.
 """
@@ -87,10 +87,12 @@ def _surcharge(courier, order_value):
 
 # ---------------------------------------------------------------- vendor
 def _price_vendor(courier, gov, customers):
+    """Per-trip pricing. Trip cost comes from the per-governorate grid."""
     trips = courier.get("trip_costs", {})
     trip = trips.get(gov)
     if trip is None:
         return None, None, f"vendor has no trip cost for {gov}"
+
     fee = float(trip)
     lines = [f"trip cost {gov} = {trip:g}"]
     mx = courier.get("max_customers")
@@ -100,6 +102,8 @@ def _price_vendor(courier, gov, customers):
         fee += extra
         lines.append(f"+ ({customers}-{mx}) customers x {ex:g} = {extra:.2f}")
     return fee, " ".join(lines), None
+
+
 # ---------------------------------------------------------------- compare
 def compare(couriers, gov, weights, order_value, customers=1):
     ok, bad = [], []
@@ -108,7 +112,7 @@ def compare(couriers, gov, weights, order_value, customers=1):
             continue
 
         if c.get("type") == "vendor":
-            fee, txt, why = _price_vendor(c, customers)
+            fee, txt, why = _price_vendor(c, gov, customers)
             if why:
                 bad.append({"name": name, "reason": why})
                 continue
@@ -121,7 +125,6 @@ def compare(couriers, gov, weights, order_value, customers=1):
             })
             continue
 
-        # courier
         pieces_out, total_delivery, blocked = [], 0.0, None
         for w in weights:
             fee, txt, why = _price_one_piece(c, gov, w)
