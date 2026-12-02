@@ -1,13 +1,11 @@
 """Shipping cost engine.
 
-Per-piece pricing rules:
-  - bosta_waybill : first 20 kg = 1 waybill, then a NEW waybill per started 20 kg block
-  - bolesa_perkg  : first 5 kg = band price, then +EGP per kg above 5
-  - flat          : band price only (Aramex, Ober, Bosta, Bolesa base)
-  - max_weight    : courier blocked if ANY piece >= max_weight (ARRIVE, J&T = 5 kg)
+Two courier types:
+  - "courier" : per-piece pricing (Bosta waybill, Bolesa per-kg, ARRIVE/J&T max 5 kg, Aramex flat avg)
+  - "vendor"  : per-trip pricing. Fixed trip cost + extra fee per customer above max_customers.
+                capacity_per_trip / dimensions are reserved for later use.
 
-Forward Delivery is NOT a courier — removed.
-Tarek Sami (Aramex vendor) and ARAMEX New — removed.
+Removed: Forward Delivery, Ober, Tarek Sami (vendor), ARAMEX New.
 """
 import math
 
@@ -33,8 +31,8 @@ def piece_weights(total_weight, pieces, manual=None):
     return [each] * pieces
 
 
+# ---------------------------------------------------------------- courier
 def _price_one_piece(courier, gov, weight):
-    """Return (fee, explanation, blocked_reason or None)."""
     lim = courier.get("max_weight_exclusive")
     if lim is not None and weight >= lim:
         return None, None, f"piece {weight:.2f} kg >= limit {lim} kg"
@@ -53,24 +51,22 @@ def _price_one_piece(courier, gov, weight):
             n = 20
         waybills = max(1, math.ceil(weight / n))
         fee = base * waybills
-        txt = f"band {band} price {base:.2f} x {waybills} waybill(s) (every {n:g} kg) = {fee:.2f}"
-        return fee, txt, None
+        return fee, f"band {band} {base:.2f} x {waybills} waybill(s) = {fee:.2f}", None
 
     if mode == "per_kg":
         thr = courier.get("over_threshold_kg") or 5
         perkg = courier.get("over_price_per_kg") or 0
-        extra_kg = max(0.0, weight - thr)
-        fee = base + extra_kg * perkg
-        txt = f"band {band} price {base:.2f} + {extra_kg:.2f} kg x {perkg:g} = {fee:.2f}"
-        return fee, txt, None
+        extra = max(0.0, weight - thr)
+        fee = base + extra * perkg
+        return fee, f"band {band} {base:.2f} + {extra:.2f} kg x {perkg:g} = {fee:.2f}", None
 
     if mode == "blocked":
         thr = courier.get("over_threshold_kg") or 0
         if weight > thr:
-            return None, None, f"weight {weight:.2f} kg > blocked threshold {thr:g} kg"
-        return base, f"band {band} price {base:.2f}", None
+            return None, None, f"weight {weight:.2f} kg > {thr:g} kg"
+        return base, f"band {band} {base:.2f}", None
 
-    return base, f"band {band} price {base:.2f}", None
+    return base, f"band {band} {base:.2f}", None
 
 
 def _surcharge(courier, order_value):
@@ -89,11 +85,46 @@ def _surcharge(courier, order_value):
     return total, lines
 
 
-def compare(couriers, gov, weights, order_value):
+# ---------------------------------------------------------------- vendor
+def _price_vendor(courier, customers):
+    """Per-trip pricing. Fixed trip cost + extra per customer above max."""
+    trip = courier.get("fixed_trip_cost")
+    if trip is None:
+        return None, None, "vendor has no fixed_trip_cost set"
+
+    fee = float(trip)
+    lines = [f"trip cost {trip:g}"]
+    mx = courier.get("max_customers")
+    ex = courier.get("extra_customer_fee") or 0
+    if mx is not None and customers > mx and ex:
+        extra = (customers - mx) * ex
+        fee += extra
+        lines.append(f"+ ({customers}-{mx}) customers x {ex:g} = {extra:.2f}")
+    return fee, " ".join(lines), None
+
+
+# ---------------------------------------------------------------- compare
+def compare(couriers, gov, weights, order_value, customers=1):
     ok, bad = [], []
     for name, c in couriers.items():
         if not c.get("enabled", True):
             continue
+
+        if c.get("type") == "vendor":
+            fee, txt, why = _price_vendor(c, customers)
+            if why:
+                bad.append({"name": name, "reason": why})
+                continue
+            ok.append({
+                "name": name, "is_vendor": True,
+                "pieces": [], "delivery": fee,
+                "fixed_per_piece": 0, "fixed_order": 0,
+                "surcharge": 0, "surcharge_lines": [txt],
+                "total": fee,
+            })
+            continue
+
+        # courier
         pieces_out, total_delivery, blocked = [], 0.0, None
         for w in weights:
             fee, txt, why = _price_one_piece(c, gov, w)
@@ -102,7 +133,6 @@ def compare(couriers, gov, weights, order_value):
                 break
             total_delivery += fee
             pieces_out.append({"weight": w, "band": band_of(w), "fee": fee, "text": txt})
-
         if blocked:
             bad.append({"name": name, "reason": blocked})
             continue
@@ -112,7 +142,8 @@ def compare(couriers, gov, weights, order_value):
         sur, sur_lines = _surcharge(c, order_value)
         total = total_delivery + fpp + fpo + sur
         ok.append({
-            "name": name, "pieces": pieces_out, "delivery": total_delivery,
+            "name": name, "is_vendor": False,
+            "pieces": pieces_out, "delivery": total_delivery,
             "fixed_per_piece": fpp, "fixed_order": fpo,
             "surcharge": sur, "surcharge_lines": sur_lines, "total": total,
         })
