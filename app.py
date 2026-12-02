@@ -182,7 +182,6 @@ with tab_edit:
 
     tdf = gdf = sdf = None
     trip_type = None
-    max_kg = None
     has_limit = limit = mode = thr = perkg = fpp = fpo = None
 
     with st.form("edit_form"):
@@ -213,12 +212,8 @@ with tab_edit:
                     "Max customers": st.column_config.NumberColumn("Max customers", min_value=0),
                     "Extra fee per extra customer (EGP)": st.column_config.NumberColumn("Extra fee per extra customer (EGP)", min_value=0.0),
                 })
-            v1, v2 = st.columns(2)
-            trip_type = v1.selectbox("Trip type", TRIP_TYPES,
+            trip_type = st.selectbox("Trip type", TRIP_TYPES,
                                      index=TRIP_TYPES.index(cur.get("trip_type")) if cur.get("trip_type") in TRIP_TYPES else 0)
-            max_kg = v2.number_input("Max kg per trip (new trip above this — used in Old data analysis)",
-                                     min_value=1.0,
-                                     value=float(cur.get("max_kg_per_trip") or 15.0), step=1.0)
         else:
             st.subheader("Weight rules (per piece)")
             w1, w2 = st.columns(2)
@@ -285,8 +280,7 @@ with tab_edit:
                             "extra_customer_fee": (float(ex) if pd.notna(ex) else 0.0),
                         }
                 new = dict(name=nm, type="vendor", enabled=enabled, notes=notes,
-                           trip_costs=trip_costs, trip_type=trip_type,
-                           max_kg_per_trip=float(max_kg or 15))
+                           trip_costs=trip_costs, trip_type=trip_type)
             else:
                 prices = {}
                 for _, r in gdf.iterrows():
@@ -331,7 +325,7 @@ with tab_edit:
 with tab_old:
     st.write("ارفع ملف الأوردرات القديمة (Excel أو CSV) بنفس أسماء الأعمدة.")
     st.caption("أرامكس وأوبر يُحسبان كوريير (per-piece). أي شركة قديمة تانية = فيندور "
-               "(وزن إجمالي + max kg per trip).")
+               "(وزن إجمالي + 15 كجم ثابتة لكل نقلة).")
     up = st.file_uploader("Old data file", type=["xlsx", "xls", "csv"], key="old_data")
     scenarios = st.multiselect(
         "نسبة اللي الشركة بتتحمله من سعر الأوردر",
@@ -388,14 +382,14 @@ with tab_help:
 ARRIVE / J&T max 5 kg per piece; Aramex = flat average per region+band.
 
 **Vendor (فيندور):** per-trip pricing. لكل محافظة: Trip cost (فاضي = مش متاح), Max customers (فاضي = مفيش حد),
-Extra fee per extra customer. `trip_type` = دبابة أو نقل. `Max kg per trip` (افتراضي 15) =
-في الـ Old data analysis، الفيندور بيتحسب `ceil(weight / max_kg_per_trip)` نقلة.
+Extra fee per extra customer. `trip_type` = دبابة أو نقل. الـ Calculator بيحسب نقلة واحدة مهما كان الوزن.
 
 **Old data analysis:** يرفع ملف الأوردرات القديمة. لكل أوردر:
 - **أرامكس وأوبر** → كوريير (per-piece).
-- **أي شركة قديمة تانية** → فيندور (وزن إجمالي + max kg per trip).
+- **أي شركة قديمة تانية** → فيندور (وزن إجمالي + 15 كجم ثابتة لكل نقلة).
 - المقارنة العادلة: `min(القديمة, الجديدة)` — لو القديمة أرخص تفضل (`Best option = "Old (keep)"`).
 - سيناريوهات 0.9% / 0.8% / 0.3% لنسبة اللي الشركة بتتحمله من سعر الأوردر.
+- الملخص فيه: `Avg customer pays (per order)` و `Avg company pays (per order)` و `Customer pays %`.
 - التفاصيل مخفية ورا زرار.
 
 **Removed:** Forward Delivery, Ober, Tarek Sami (vendor), ARAMEX New.
