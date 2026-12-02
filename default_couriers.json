@@ -1,6 +1,7 @@
 {
   "Bosta": {
     "name": "Bosta",
+    "type": "courier",
     "enabled": true,
     "notes": "بوسطة — 20 كجم/بوليصة، بعد كده بوليصة جديدة",
     "max_weight_exclusive": null,
@@ -26,6 +27,7 @@
   },
   "Bolesa": {
     "name": "Bolesa",
+    "type": "courier",
     "enabled": true,
     "notes": "بوليصا — أول 5 كجم بسعر الباند، بعد كده +4 ج/كجم",
     "max_weight_exclusive": null,
@@ -47,9 +49,10 @@
   },
   "ARRIVE": {
     "name": "ARRIVE",
+    "type": "courier",
     "enabled": true,
     "notes": "ARRIVE — حد أقصى 5 كجم، فوق كده مش متاح",
-    "max_weight_exclusive": 5.1,
+    "max_weight_exclusive": 5,
     "over_mode": "flat",
     "over_threshold_kg": 0,
     "over_price_per_kg": 0,
@@ -70,9 +73,10 @@
   },
   "J&T": {
     "name": "J&T",
+    "type": "courier",
     "enabled": true,
     "notes": "J&T — حد أقصى 5 كجم، فوق كده مش متاح",
-    "max_weight_exclusive": 5.1,
+    "max_weight_exclusive": 5,
     "over_mode": "flat",
     "over_threshold_kg": 0,
     "over_price_per_kg": 0,
@@ -93,8 +97,9 @@
   },
   "Aramex": {
     "name": "Aramex",
+    "type": "courier",
     "enabled": true,
-    "notes": "أرامكس — متوسط سعر الأوردر الفعلي لكل (منطقة + band) من شيت aramex Analyst",
+    "notes": "أرامكس — متوسط سعر الأوردر الفعلي لكل (منطقة + band)",
     "max_weight_exclusive": null,
     "over_mode": "flat",
     "over_threshold_kg": 0,
