@@ -86,14 +86,13 @@ def _surcharge(courier, order_value):
 
 
 # ---------------------------------------------------------------- vendor
-def _price_vendor(courier, customers):
-    """Per-trip pricing. Fixed trip cost + extra per customer above max."""
-    trip = courier.get("fixed_trip_cost")
+def _price_vendor(courier, gov, customers):
+    trips = courier.get("trip_costs", {})
+    trip = trips.get(gov)
     if trip is None:
-        return None, None, "vendor has no fixed_trip_cost set"
-
+        return None, None, f"vendor has no trip cost for {gov}"
     fee = float(trip)
-    lines = [f"trip cost {trip:g}"]
+    lines = [f"trip cost {gov} = {trip:g}"]
     mx = courier.get("max_customers")
     ex = courier.get("extra_customer_fee") or 0
     if mx is not None and customers > mx and ex:
@@ -101,8 +100,6 @@ def _price_vendor(courier, customers):
         fee += extra
         lines.append(f"+ ({customers}-{mx}) customers x {ex:g} = {extra:.2f}")
     return fee, " ".join(lines), None
-
-
 # ---------------------------------------------------------------- compare
 def compare(couriers, gov, weights, order_value, customers=1):
     ok, bad = [], []
