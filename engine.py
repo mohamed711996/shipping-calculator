@@ -343,7 +343,8 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
             company_pays = min(new_cost, company_share)
             customer_pays = max(0.0, new_cost - company_share)
             saving = old_we - company_pays
-            pct = (saving / old_we * 100) if old_we else 0
+            saving_pct_total_cost = ((old_cost - new_cost) / old_cost * 100) if old_cost else 0
+            saving_pct_company = (saving / old_we * 100) if old_we else 0
             avg_customer_pays = customer_pays / n_orders if n_orders else 0
             avg_company_pays = company_pays / n_orders if n_orders else 0
             customer_pays_pct = (customer_pays / new_cost * 100) if new_cost else 0
@@ -353,11 +354,13 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
                 "Orders": n_orders,
                 "Old cost": round(old_cost, 2),
                 "New cost (cheapest)": round(new_cost, 2),
+                "Cost saving (EGP)": round(old_cost - new_cost, 2),
+                "Cost saving %": round(saving_pct_total_cost, 1),
                 "Company pays": round(company_pays, 2),
                 "Customer pays": round(customer_pays, 2),
                 "Old we paid": round(old_we, 2),
                 "Saving": round(saving, 2),
-                "Saving %": round(pct, 1),
+                "Saving % (on company)": round(saving_pct_company, 1),
                 "Avg saving per order": round(saving / n_orders, 2) if n_orders else 0,
                 "Avg order value": round(avg_order_value, 2),
                 "Avg new cost (per order)": round(avg_new_cost, 2),
@@ -371,29 +374,33 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
     totals_rows = []
     for sc in scenarios:
         sub = summary[summary["Scenario"] == f"{sc*100:.1f}%"]
-        old_we = sub["Old we paid"].sum()
-        new_we = sub["Company pays"].sum()
-        saving = old_we - new_we
-        pct = (saving / old_we * 100) if old_we else 0
-        n_orders_total = len(detail)
+        old_cost_total = detail["Old cost"].sum()
         new_cost_total = detail["Final cost"].sum()
+        old_we_total = sub["Old we paid"].sum()
+        company_pays_total = sub["Company pays"].sum()
         customer_pays_total = sub["Customer pays"].sum()
+        saving = old_we_total - company_pays_total
+        saving_pct_total_cost = ((old_cost_total - new_cost_total) / old_cost_total * 100) if old_cost_total else 0
+        saving_pct_company = (saving / old_we_total * 100) if old_we_total else 0
+        n_orders_total = len(detail)
         totals_rows.append({
             "State": "Grand Total",
             "Scenario": f"{sc*100:.1f}%",
             "Orders": n_orders_total,
-            "Old cost": round(detail["Old cost"].sum(), 2),
+            "Old cost": round(old_cost_total, 2),
             "New cost (cheapest)": round(new_cost_total, 2),
-            "Company pays": round(new_we, 2),
+            "Cost saving (EGP)": round(old_cost_total - new_cost_total, 2),
+            "Cost saving %": round(saving_pct_total_cost, 1),
+            "Company pays": round(company_pays_total, 2),
             "Customer pays": round(customer_pays_total, 2),
-            "Old we paid": round(old_we, 2),
+            "Old we paid": round(old_we_total, 2),
             "Saving": round(saving, 2),
-            "Saving %": round(pct, 1),
+            "Saving % (on company)": round(saving_pct_company, 1),
             "Avg saving per order": round(saving / n_orders_total, 2) if n_orders_total else 0,
             "Avg order value": round(detail["Total sales"].sum() / n_orders_total, 2) if n_orders_total else 0,
             "Avg new cost (per order)": round(new_cost_total / n_orders_total, 2) if n_orders_total else 0,
             "Avg customer pays (per order)": round(customer_pays_total / n_orders_total, 2) if n_orders_total else 0,
-            "Avg company pays (per order)": round(new_we / n_orders_total, 2) if n_orders_total else 0,
+            "Avg company pays (per order)": round(company_pays_total / n_orders_total, 2) if n_orders_total else 0,
             "Customer pays %": round((customer_pays_total / new_cost_total * 100) if new_cost_total else 0, 1),
         })
     totals = pd.DataFrame(totals_rows)
