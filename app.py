@@ -9,6 +9,7 @@ DEFAULT_FILE = os.path.join(APP_DIR, "default_couriers.json")
 SAVE_FILE = os.path.join(APP_DIR, "couriers.json")
 BANDS = engine.BANDS
 NEW = "➕ New courier"
+TRIP_TYPES = ["دبابة", "نقل"]
 
 st.set_page_config(page_title="Shipping calculator", page_icon="📦", layout="wide")
 
@@ -34,7 +35,7 @@ def persist():
         with open(SAVE_FILE, "w", encoding="utf-8") as f:
             json.dump(st.session_state["couriers"], f, indent=1, ensure_ascii=False)
     except OSError:
-        st.warning("Could not save couriers.json; use the JSON download in the sidebar.")
+        st.warning("Could not save couriers.json; use the download in the sidebar.")
 
 
 if "couriers" not in st.session_state:
@@ -46,7 +47,7 @@ def all_governorates():
     s = set()
     for c in couriers.values():
         s.update(c.get("prices", {}).keys())
-    return sorted(s)
+    return sorted(s) or ["Cairo"]
 
 
 def flash(msg):
@@ -58,7 +59,7 @@ with st.sidebar:
     st.header("Couriers in the comparison")
     for name, c in couriers.items():
         c["enabled"] = st.checkbox(name, value=c.get("enabled", True), key="en_" + name)
-    st.caption("Untick to exclude. طارق سامي وأرامكس نيو مش موجودين خالص.")
+    st.caption("Untick to exclude. طارق سامي/أوبر/Forward Delivery/أرامكس نيو مش موجودين.")
     st.divider()
     st.download_button("Download prices (JSON)", json.dumps(couriers, indent=1, ensure_ascii=False), file_name="couriers.json")
     up = st.file_uploader("Load prices (JSON)", type=["json"])
@@ -68,7 +69,7 @@ with st.sidebar:
             persist()
             st.rerun()
         except ValueError:
-            st.error("Not a valid prices JSON.")
+            st.error("Not a valid JSON.")
     if st.checkbox("Reset everything to default prices"):
         if st.button("Reset to defaults"):
             st.session_state["couriers"] = load_defaults()
@@ -78,42 +79,45 @@ with st.sidebar:
 if st.session_state.get("flash"):
     st.success(st.session_state.pop("flash"))
 
-st.title("📦 Shipping calculator — أسعار الشركات الجديدة والقديمة")
-tab_calc, tab_edit, tab_help = st.tabs(["Calculator", "Edit / add couriers", "Help"])
+st.title("📦 Shipping calculator — couriers + vendors")
+tab_calc, tab_edit, tab_help = st.tabs(["Calculator", "Edit / add", "Help"])
 
 
 # ---------------- calculator
 with tab_calc:
     govs = all_governorates()
-    c1, c2 = st.columns(2)
+    c1, c2, c3 = st.columns(3)
     gov = c1.selectbox("Governorate", govs, index=govs.index("Cairo") if "Cairo" in govs else 0)
     value = c2.number_input("Order value to collect (EGP)", min_value=0.0, value=500.0, step=100.0)
+    customers = c3.number_input("Number of customers (for vendors)", min_value=1, max_value=1000, value=1, step=1)
 
-    st.subheader("أوزان البيسات (كل بيسة على حدة)")
-    n_pieces = st.number_input("عدد البيسات", min_value=1, max_value=50, value=1, step=1)
+    st.subheader("Piece weights (each piece on its own)")
+    n_pieces = st.number_input("Number of pieces", min_value=1, max_value=50, value=1, step=1)
     weights = []
     cols = st.columns(min(int(n_pieces), 5))
     for i in range(int(n_pieces)):
-        w = cols[i % len(cols)].number_input(f"وزن البيسة {i+1} (كجم)", min_value=0.1, value=1.0, step=0.5, key=f"w{i}")
+        w = cols[i % len(cols)].number_input(f"Piece {i+1} weight (kg)", min_value=0.1, value=1.0, step=0.5, key=f"w{i}")
         weights.append(float(w))
-    st.caption(f"{len(weights)} بيسة: " + ", ".join(f"{w:.2f} kg" for w in weights) + f"  |  الإجمالي {sum(weights):.2f} kg")
+    st.caption(f"{len(weights)} piece(s): " + ", ".join(f"{w:.2f} kg" for w in weights) + f"  |  total {sum(weights):.2f} kg")
 
-    ok, bad = engine.compare(couriers, gov, weights, value)
+    ok, bad = engine.compare(couriers, gov, weights, value, customers)
 
     if not ok:
-        st.error("مفيش شركة متاحة للأوردر ده.")
+        st.error("No courier/vendor available for this order.")
     else:
         m1, m2 = st.columns(2)
-        m1.metric("الأرخص", ok[0]["name"], f"EGP {ok[0]['total']:,.2f}")
+        m1.metric("Cheapest", ok[0]["name"], f"EGP {ok[0]['total']:,.2f}")
         if len(ok) > 1:
-            m2.metric("التاني", ok[1]["name"], f"+EGP {ok[1]['total'] - ok[0]['total']:,.2f}", delta_color="inverse")
+            m2.metric("Runner-up", ok[1]["name"], f"+EGP {ok[1]['total'] - ok[0]['total']:,.2f}", delta_color="inverse")
 
         rows = []
         best = ok[0]["total"]
         for i, r in enumerate(ok, 1):
-            wt = sum(p["weight"] for p in r["pieces"])
+            wt = sum(p["weight"] for p in r["pieces"]) if r["pieces"] else None
             rows.append({
-                "Rank": i, "Courier": r["name"],
+                "Rank": i,
+                "Courier": r["name"] + (" (فيندور)" if r.get("is_vendor") else ""),
+                "Type": "فيندور" if r.get("is_vendor") else "شركة شحن",
                 "Delivery (EGP)": round(r["delivery"], 2),
                 "Extra fees (EGP)": round(r["surcharge"] + r["fixed_per_piece"] + r["fixed_order"], 2),
                 "Total (EGP)": round(r["total"], 2),
@@ -126,17 +130,16 @@ with tab_calc:
 
         with st.expander("How each price was calculated"):
             for r in ok:
-                st.markdown(f"**{r['name']}**: total EGP {r['total']:,.2f}")
+                tag = " (فيندور)" if r.get("is_vendor") else ""
+                st.markdown(f"**{r['name']}{tag}**: total EGP {r['total']:,.2f}")
                 for i, p in enumerate(r["pieces"], 1):
-                    st.markdown(f"- بيسة {i} ({p['weight']:.2f} kg, band {p['band']}): {p['text']} = {p['fee']:,.2f}")
+                    st.markdown(f"- piece {i} ({p['weight']:.2f} kg, band {p['band']}): {p['text']} = {p['fee']:,.2f}")
                 if r["fixed_per_piece"]:
                     st.markdown(f"- fixed per piece: {r['fixed_per_piece']:,.2f}")
                 if r["fixed_order"]:
                     st.markdown(f"- fixed per order: {r['fixed_order']:,.2f}")
                 for ln in r["surcharge_lines"]:
-                    st.markdown(f"- COD: {ln}")
-                if not r["surcharge_lines"] and not r["fixed_per_piece"] and not r["fixed_order"]:
-                    st.markdown("- no extra fee")
+                    st.markdown(f"- extra: {ln}")
 
     if bad:
         st.subheader("Not available for this order")
@@ -145,84 +148,113 @@ with tab_calc:
 
 # ---------------- edit / add
 with tab_edit:
-    st.write("عدّل أسعار أي شركة أو ضيف شركة جديدة. خلي الخلية فاضية لو الشركة مش بتخدم المحافظة/الوزن ده.")
-    sel = st.selectbox("Courier", list(couriers.keys()) + [NEW])
+    st.write("Add or edit a courier or a vendor. Vendor = per-trip pricing; courier = per-piece pricing.")
+    sel = st.selectbox("Entry", list(couriers.keys()) + [NEW])
     is_new = sel == NEW
+
     if is_new:
-        cur = dict(name="", enabled=True, notes="", prices={g: {b: None for b in BANDS} for g in all_governorates()},
-                   max_weight_exclusive=None, over_mode="flat", over_threshold_kg=0, over_price_per_kg=0,
-                   fixed_per_piece=0, fixed_per_order=0, surcharges=[])
+        cur = dict(name="", type="courier", enabled=True, notes="")
     else:
         cur = copy.deepcopy(couriers[sel])
 
+    kind = st.radio("Type", ["courier", "vendor"],
+                    index=0 if cur.get("type", "courier") == "courier" else 1,
+                    format_func=lambda k: "شركة شحن (Courier)" if k == "courier" else "فيندور (Vendor)",
+                    horizontal=True)
+
     with st.form("edit_form"):
-        name = st.text_input("Courier name", value=cur["name"])
+        name = st.text_input("Name", value=cur.get("name", ""))
         enabled = st.checkbox("Included in comparisons", value=cur.get("enabled", True))
         notes = st.text_area("Notes", value=cur.get("notes", ""))
 
-        st.subheader("Weight rules (per piece)")
-        w1, w2 = st.columns(2)
-        has_limit = w1.checkbox("Not available for heavy pieces", value=bool(cur.get("max_weight_exclusive")))
-        limit = w1.number_input("Not available at or above (kg)", min_value=0.0,
-                                value=float(cur.get("max_weight_exclusive") or 20.0), step=0.5)
-        modes = ["flat", "per_kg", "waybill", "blocked"]
-        labels = {"flat": "Flat price", "per_kg": "Extra price per kg above threshold",
-                  "waybill": "New waybill every N kg", "blocked": "Blocked above threshold"}
-        mode = w2.radio("Weight rule", modes, index=modes.index(cur.get("over_mode", "flat")),
-                        format_func=lambda m: labels[m])
-        thr = w2.number_input("Threshold / kg per waybill", min_value=0.0,
-                              value=float(cur.get("over_threshold_kg") or 0.0), step=0.5)
-        perkg = w2.number_input("Extra kg price (EGP)", min_value=0.0,
-                                value=float(cur.get("over_price_per_kg") or 0.0), step=0.5)
-        f1, f2 = st.columns(2)
-        fpp = f1.number_input("Fixed fee per piece (EGP)", value=float(cur.get("fixed_per_piece") or 0.0), step=1.0)
-        fpo = f2.number_input("Fixed fee per order (EGP)", value=float(cur.get("fixed_per_order") or 0.0), step=1.0)
+        # ---- vendor fields
+        if kind == "vendor":
+            st.subheader("Vendor (per-trip pricing)")
+            v1, v2, v3 = st.columns(3)
+            trip_cost = v1.number_input("Trip cost (EGP)", min_value=0.0,
+                                        value=float(cur.get("fixed_trip_cost") or 0.0), step=50.0)
+            max_cust = v2.number_input("Max customers before extra fee (0 = no limit)", min_value=0,
+                                       value=int(cur.get("max_customers") or 0), step=1)
+            extra_fee = v3.number_input("Extra fee per customer above max (EGP)", min_value=0.0,
+                                        value=float(cur.get("extra_customer_fee") or 0.0), step=5.0)
+            trip_type = st.selectbox("Trip type", TRIP_TYPES,
+                                     index=TRIP_TYPES.index(cur.get("trip_type")) if cur.get("trip_type") in TRIP_TYPES else 0)
+            st.caption("Trip cost is charged once per trip (any number of pieces). Customers beyond max add the extra fee.")
 
-        st.subheader("Extra fees by order value (COD)")
-        sdf = pd.DataFrame(cur.get("surcharges") or [], columns=["min_order_value", "percent", "fixed", "apply_on"])
-        sdf = st.data_editor(sdf, num_rows="dynamic", use_container_width=True,
-                             key=f"sur_{sel}_{st.session_state.get('ver',0)}",
-                             column_config={
-                                 "min_order_value": st.column_config.NumberColumn("Order value above (EGP)", min_value=0.0),
-                                 "percent": st.column_config.NumberColumn("Percent (%)", min_value=0.0),
-                                 "fixed": st.column_config.NumberColumn("Fixed (EGP)", min_value=0.0),
-                                 "apply_on": st.column_config.SelectboxColumn("Apply to", options=["whole", "excess"])})
+        # ---- courier fields
+        else:
+            st.subheader("Weight rules (per piece)")
+            w1, w2 = st.columns(2)
+            has_limit = w1.checkbox("Not available for heavy pieces", value=bool(cur.get("max_weight_exclusive")))
+            limit = w1.number_input("Not available at or above (kg)", min_value=0.0,
+                                    value=float(cur.get("max_weight_exclusive") or 20.0), step=0.5)
+            modes = ["flat", "per_kg", "waybill", "blocked"]
+            labels = {"flat": "Flat price", "per_kg": "Extra per kg above threshold",
+                      "waybill": "New waybill every N kg", "blocked": "Blocked above threshold"}
+            mode = w2.radio("Weight rule", modes,
+                            index=modes.index(cur.get("over_mode", "flat")),
+                            format_func=lambda m: labels[m])
+            thr = w2.number_input("Threshold / kg per waybill", min_value=0.0,
+                                  value=float(cur.get("over_threshold_kg") or 0.0), step=0.5)
+            perkg = w2.number_input("Extra kg price (EGP)", min_value=0.0,
+                                    value=float(cur.get("over_price_per_kg") or 0.0), step=0.5)
+            f1, f2 = st.columns(2)
+            fpp = f1.number_input("Fixed fee per piece (EGP)", value=float(cur.get("fixed_per_piece") or 0.0), step=1.0)
+            fpo = f2.number_input("Fixed fee per order (EGP)", value=float(cur.get("fixed_per_order") or 0.0), step=1.0)
 
-        st.subheader("Price per piece by governorate and weight band")
-        gdf = pd.DataFrame([{"Governorate": g, **{b: (row or {}).get(b) for b in BANDS}}
-                            for g, row in cur.get("prices", {}).items()], columns=["Governorate"] + BANDS)
-        gdf = st.data_editor(gdf, num_rows="dynamic", use_container_width=True,
-                             key=f"grid_{sel}_{st.session_state.get('ver',0)}",
-                             column_config={"Governorate": st.column_config.TextColumn("Governorate"),
-                                            **{b: st.column_config.NumberColumn(b, min_value=0.0) for b in BANDS}})
-        submitted = st.form_submit_button("Save courier")
+            st.subheader("Extra fees by order value (COD)")
+            sdf = pd.DataFrame(cur.get("surcharges") or [], columns=["min_order_value", "percent", "fixed", "apply_on"])
+            sdf = st.data_editor(sdf, num_rows="dynamic", use_container_width=True,
+                                 key=f"sur_{sel}_{st.session_state.get('ver',0)}",
+                                 column_config={
+                                     "min_order_value": st.column_config.NumberColumn("Order value above (EGP)", min_value=0.0),
+                                     "percent": st.column_config.NumberColumn("Percent (%)", min_value=0.0),
+                                     "fixed": st.column_config.NumberColumn("Fixed (EGP)", min_value=0.0),
+                                     "apply_on": st.column_config.SelectboxColumn("Apply to", options=["whole", "excess"])})
+
+            st.subheader("Price per piece by governorate and weight band")
+            gdf = pd.DataFrame([{"Governorate": g, **{b: (row or {}).get(b) for b in BANDS}}
+                                for g, row in cur.get("prices", {}).items()], columns=["Governorate"] + BANDS)
+            gdf = st.data_editor(gdf, num_rows="dynamic", use_container_width=True,
+                                 key=f"grid_{sel}_{st.session_state.get('ver',0)}",
+                                 column_config={"Governorate": st.column_config.TextColumn("Governorate"),
+                                                **{b: st.column_config.NumberColumn(b, min_value=0.0) for b in BANDS}})
+
+        submitted = st.form_submit_button("Save")
 
     if submitted:
         nm = name.strip()
         others = [n for n in couriers if n != (None if is_new else sel)]
         if not nm:
-            st.error("Give the courier a name.")
+            st.error("Give a name.")
         elif nm in others:
             st.error("Name already exists.")
         else:
-            prices = {}
-            for _, r in gdf.iterrows():
-                g = str(r.get("Governorate") or "").strip()
-                if not g or g.lower() == "nan":
-                    continue
-                prices[g] = {b: (None if pd.isna(r[b]) else float(r[b])) for b in BANDS}
-            sur = []
-            for _, r in sdf.iterrows():
-                if pd.isna(r.get("min_order_value")) and pd.isna(r.get("percent")) and pd.isna(r.get("fixed")):
-                    continue
-                sur.append({"min_order_value": 0.0 if pd.isna(r.get("min_order_value")) else float(r["min_order_value"]),
-                            "percent": 0.0 if pd.isna(r.get("percent")) else float(r["percent"]),
-                            "fixed": 0.0 if pd.isna(r.get("fixed")) else float(r["fixed"]),
-                            "apply_on": r.get("apply_on") if r.get("apply_on") in ("whole", "excess") else "whole"})
-            new = dict(name=nm, enabled=enabled, notes=notes, prices=prices,
-                       max_weight_exclusive=float(limit) if has_limit else None,
-                       over_mode=mode, over_threshold_kg=float(thr), over_price_per_kg=float(perkg),
-                       fixed_per_piece=float(fpp), fixed_per_order=float(fpo), surcharges=sur)
+            if kind == "vendor":
+                new = dict(name=nm, type="vendor", enabled=enabled, notes=notes,
+                           fixed_trip_cost=float(trip_cost),
+                           max_customers=(int(max_cust) if max_cust else None),
+                           extra_customer_fee=float(extra_fee),
+                           trip_type=trip_type)
+            else:
+                prices = {}
+                for _, r in gdf.iterrows():
+                    g = str(r.get("Governorate") or "").strip()
+                    if not g or g.lower() == "nan":
+                        continue
+                    prices[g] = {b: (None if pd.isna(r[b]) else float(r[b])) for b in BANDS}
+                sur = []
+                for _, r in sdf.iterrows():
+                    if pd.isna(r.get("min_order_value")) and pd.isna(r.get("percent")) and pd.isna(r.get("fixed")):
+                        continue
+                    sur.append({"min_order_value": 0.0 if pd.isna(r.get("min_order_value")) else float(r["min_order_value"]),
+                                "percent": 0.0 if pd.isna(r.get("percent")) else float(r["percent"]),
+                                "fixed": 0.0 if pd.isna(r.get("fixed")) else float(r["fixed"]),
+                                "apply_on": r.get("apply_on") if r.get("apply_on") in ("whole", "excess") else "whole"})
+                new = dict(name=nm, type="courier", enabled=enabled, notes=notes, prices=prices,
+                           max_weight_exclusive=float(limit) if has_limit else None,
+                           over_mode=mode, over_threshold_kg=float(thr), over_price_per_kg=float(perkg),
+                           fixed_per_piece=float(fpp), fixed_per_order=float(fpo), surcharges=sur)
             if not is_new and nm != sel:
                 couriers.pop(sel, None)
             couriers[nm] = new
@@ -232,32 +264,27 @@ with tab_edit:
 
     if not is_new:
         d1, d2 = st.columns(2)
-        if d1.button("Duplicate this courier"):
+        if d1.button("Duplicate this entry"):
             c2_ = copy.deepcopy(couriers[sel])
             c2_["name"] = sel + " (copy)"
             couriers[c2_["name"]] = c2_
             persist()
-            flash(f"Created {c2_['name']}.")
             st.rerun()
-        if d2.checkbox(f"Confirm deleting {sel}") and d2.button("Delete this courier"):
+        if d2.checkbox(f"Confirm deleting {sel}") and d2.button("Delete"):
             couriers.pop(sel, None)
             persist()
-            flash(f"Deleted {sel}.")
             st.rerun()
 
 
 # ---------------- help
 with tab_help:
     st.markdown("""
-**كيف يُحسب السعر (لكل بيسة):**
-- **Bosta (بوسطة):** أول 20 كجم = بوليصة واحدة، وبعد كده بوليصة جديدة لكل 20 كجم أو جزء منها. مثال: 25 كجم = 2 بوليصات × سعر الباند.
-- **Bolesa (بوليصا):** أول 5 كجم = سعر الباند، وبعد كده +4 ج لكل كجم زيادة. مثال: 8 كجم = سعر + (3×4).
-- **ARRIVE / J&T:** حد أقصى 5 كجم للبيسة. لو أي بيسة > 5 كجم → الشركة مش متاحة للأوردر كله.
-- **Forward Delivery / Ober / Aramex:** سعر ثابت حسب المنطقة (flat).
+**Courier (شركة شحن):** per-piece pricing. Bosta = new waybill every 20 kg; Bolesa = first 5 kg then +4 EGP/kg;
+ARRIVE / J&T max 5 kg per piece; Aramex = flat average per region+band.
 
-**الوزن:** أنت بتحط وزن كل بيسة بنفسك. المجموع = مجموع أسعار البيسات.
+**Vendor (فيندور):** per-trip pricing. The trip cost is charged once per trip (any number of pieces).
+If the number of customers exceeds `max_customers`, each extra customer adds `extra_customer_fee`.
+`trip_type` is either دبابة or نقل. `capacity_per_trip` and dimensions are reserved for later.
 
-**COD:** بوسطة (>3000 1% / 4000–10000 0.5% / >10000 1.5%)، ARRIVE (>5000 1%)، J&T (>2000 1%).
-
-**طارق سامي** (فيندور أرامكس) و **أرامكس نيو** مش موجودين خالص.
+**Removed:** Forward Delivery, Ober, Tarek Sami (vendor), ARAMEX New.
 """)
