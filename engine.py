@@ -3,14 +3,18 @@
 Types:
   - "courier" : per-piece pricing (Bosta waybill, Bolesa per-kg, ARRIVE/J&T max 5 kg, Aramex flat avg)
   - "vendor"  : per-trip pricing per governorate (trip_costs grid).
-                Extra fee per customer above max_customers (per governorate).
 
+Old data analysis rules:
+  - aramex / ober  -> treated as courier (per-piece)
+  - any other old company -> treated as vendor (total weight, ceil(weight/15) trips)
+  - fair comparison: keep the cheaper of old vs new (min)
 Removed: Forward Delivery, Ober, Tarek Sami (vendor), ARAMEX New.
 """
 import math
 
 BANDS = ["0-2", "2-5", "5-20", "20+"]
 BAND_LABELS = BANDS
+VENDOR_MAX_KG = 15  # fixed in Old data analysis
 
 
 def band_of(weight):
@@ -85,10 +89,10 @@ def _surcharge(courier, order_value):
     return total, lines
 
 
-# ---------------------------------------------------------------- vendor
+# ---------------------------------------------------------------- vendor (Calculator)
 def _price_vendor(courier, gov, customers):
-    trips = courier.get("trip_costs", {})
-    row = trips.get(gov)
+    trips_cfg = courier.get("trip_costs", {})
+    row = trips_cfg.get(gov)
     if not row:
         return None, None, f"vendor has no trip cost for {gov}"
     trip = row.get("trip_cost")
@@ -218,8 +222,7 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
         trip = row.get("trip_cost")
         if trip is None:
             return None
-        max_kg = courier.get("max_kg_per_trip") or 15
-        trips = max(1, math.ceil(total_weight / max_kg))
+        trips = max(1, math.ceil(total_weight / VENDOR_MAX_KG))
         fee = float(trip) * trips
         mx = row.get("max_customers")
         ex = row.get("extra_customer_fee") or 0
