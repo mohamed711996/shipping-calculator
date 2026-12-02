@@ -181,9 +181,8 @@ with tab_edit:
                     format_func=lambda k: "شركة شحن (Courier)" if k == "courier" else "فيندور (Vendor)",
                     horizontal=True)
 
-    # متغيرات لازم تكون موجودة قبل الفورم
     tdf = gdf = sdf = None
-    trip_cost = max_cust = extra_fee = trip_type = None
+    trip_type = None
     has_limit = limit = mode = thr = perkg = fpp = fpo = None
 
     with st.form("edit_form"):
@@ -193,24 +192,29 @@ with tab_edit:
 
         # ---- vendor fields
         if kind == "vendor":
-            st.subheader("Vendor — trip cost per governorate")
-            st.caption("Trip cost is charged once per trip (any number of pieces). Empty = not served.")
-            gov_list = sorted(set(EGYPT_GOVS + list((cur.get("trip_costs") or {}).keys())))
+            st.subheader("Vendor — trip cost and customer limit per governorate")
+            st.caption("Trip cost is charged once per trip (any number of pieces). "
+                       "Empty trip cost = not served. Empty max customers = no limit.")
+            existing = cur.get("trip_costs") or {}
+            gov_list = sorted(set(EGYPT_GOVS + list(existing.keys())))
             tdf = pd.DataFrame(
-                [{"Governorate": g, "Trip cost (EGP)": (cur.get("trip_costs") or {}).get(g)} for g in gov_list],
-                columns=["Governorate", "Trip cost (EGP)"]
+                [{"Governorate": g,
+                  "Trip cost (EGP)": (existing.get(g) or {}).get("trip_cost"),
+                  "Max customers": (existing.get(g) or {}).get("max_customers"),
+                  "Extra fee per extra customer (EGP)": (existing.get(g) or {}).get("extra_customer_fee")}
+                 for g in gov_list],
+                columns=["Governorate", "Trip cost (EGP)", "Max customers", "Extra fee per extra customer (EGP)"]
             )
-            tdf = st.data_editor(tdf, num_rows="dynamic", use_container_width=True,
-                                 key=f"trip_{sel}_{st.session_state.get('ver',0)}",
-                                 column_config={
-                                     "Governorate": st.column_config.TextColumn("Governorate"),
-                                     "Trip cost (EGP)": st.column_config.NumberColumn("Trip cost (EGP)", min_value=0.0)})
-            v2, v3, v4 = st.columns(3)
-            max_cust = v2.number_input("Max customers before extra fee (0 = no limit)", min_value=0,
-                                       value=int(cur.get("max_customers") or 0), step=1)
-            extra_fee = v3.number_input("Extra fee per customer above max (EGP)", min_value=0.0,
-                                        value=float(cur.get("extra_customer_fee") or 0.0), step=5.0)
-            trip_type = v4.selectbox("Trip type", TRIP_TYPES,
+            tdf = st.data_editor(
+                tdf, num_rows="dynamic", use_container_width=True,
+                key=f"trip_{sel}_{st.session_state.get('ver',0)}",
+                column_config={
+                    "Governorate": st.column_config.TextColumn("Governorate"),
+                    "Trip cost (EGP)": st.column_config.NumberColumn("Trip cost (EGP)", min_value=0.0),
+                    "Max customers": st.column_config.NumberColumn("Max customers", min_value=0),
+                    "Extra fee per extra customer (EGP)": st.column_config.NumberColumn("Extra fee per extra customer (EGP)", min_value=0.0),
+                })
+            trip_type = st.selectbox("Trip type", TRIP_TYPES,
                                      index=TRIP_TYPES.index(cur.get("trip_type")) if cur.get("trip_type") in TRIP_TYPES else 0)
 
         # ---- courier fields
@@ -269,14 +273,18 @@ with tab_edit:
                         g = str(r.get("Governorate") or "").strip()
                         if not g or g.lower() == "nan":
                             continue
-                        v = r.get("Trip cost (EGP)")
-                        if pd.notna(v):
-                            trip_costs[g] = float(v)
+                        tc = r.get("Trip cost (EGP)")
+                        if pd.isna(tc):
+                            continue  # فاضي = المحافظة مش متاحة
+                        mx = r.get("Max customers")
+                        ex = r.get("Extra fee per extra customer (EGP)")
+                        trip_costs[g] = {
+                            "trip_cost": float(tc),
+                            "max_customers": (int(mx) if pd.notna(mx) else None),
+                            "extra_customer_fee": (float(ex) if pd.notna(ex) else 0.0),
+                        }
                 new = dict(name=nm, type="vendor", enabled=enabled, notes=notes,
-                           trip_costs=trip_costs,
-                           max_customers=(int(max_cust) if max_cust else None),
-                           extra_customer_fee=float(extra_fee or 0),
-                           trip_type=trip_type)
+                           trip_costs=trip_costs, trip_type=trip_type)
             else:
                 prices = {}
                 for _, r in gdf.iterrows():
@@ -323,8 +331,12 @@ with tab_help:
 **Courier (شركة شحن):** per-piece pricing. Bosta = new waybill every 20 kg; Bolesa = first 5 kg then +4 EGP/kg;
 ARRIVE / J&T max 5 kg per piece; Aramex = flat average per region+band.
 
-**Vendor (فيندور):** per-trip pricing. لكل محافظة سعر نقلة خاص. النقلة بتتحسب مرة واحدة مهما كان عدد البيسات.
-لو عدد العملاء عدى `max_customers`، كل عميل زيادة بيضيف `extra_customer_fee`. `trip_type` = دبابة أو نقل.
+**Vendor (فيندور):** per-trip pricing. لكل محافظة:
+- **Trip cost** = سعر النقلة (مرة واحدة مهما كان عدد البيسات). فاضي = مش متاح.
+- **Max customers** = الحد الأقصى للعملاء في النقلة حسب التعاقد. فاضي = مفيش حد.
+- **Extra fee per extra customer** = الزيادة لكل عميل فوق الحد.
+
+`trip_type` = دبابة أو نقل.
 
 **Removed:** Forward Delivery, Ober, Tarek Sami (vendor), ARAMEX New.
 """)
