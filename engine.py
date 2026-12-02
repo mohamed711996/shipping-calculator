@@ -164,12 +164,34 @@ def scale_prices(courier, pct=0.0, add=0.0, set_to=None):
 
 # ---------------------------------------------------------------- old data analysis
 def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
-    """
-    For each order: pick the cheapest courier/vendor, compute what the company pays
-    (X% of Total Sales) and what the customer pays (the rest, min 0).
-    Returns (summary_df_per_governorate_and_scenario, detail_df_per_order).
-    """
     import pandas as pd
+
+    def _num(v, default=0.0):
+        try:
+            if v is None or (isinstance(v, float) and pd.isna(v)):
+                return default
+            if isinstance(v, str):
+                v = v.strip()
+                if v in ("", "#N/A", "N/A", "nan", "NaN"):
+                    return default
+            return float(v)
+        except (TypeError, ValueError):
+            return default
+
+    def _int(v, default=1):
+        try:
+            if v is None or (isinstance(v, float) and pd.isna(v)):
+                return default
+            if isinstance(v, str):
+                v = v.strip()
+                if v in ("", "#N/A", "N/A", "nan", "NaN"):
+                    return default
+            f = float(v)
+            if pd.isna(f):
+                return default
+            return max(1, int(round(f)))
+        except (TypeError, ValueError):
+            return default
 
     df = df.copy()
     df.columns = [str(c).strip() for c in df.columns]
@@ -183,11 +205,11 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
             "State": state,
             "bolesa": r.get("number of bolesa"),
             "company_old": str(r.get("شركة الشحن", "")).strip(),
-            "total_sales": float(r.get("Sum of Total Sales", 0) or 0),
-            "shipping_old": float(r.get("Sum of Shipping Fees", 0) or 0),
-            "cust_old": float(r.get("Sum of customer Fees", 0) or 0),
-            "weight": float(r.get("Sum of Wighted Per product", 0) or 0),
-            "pieces": int(r.get("count of pices", 1) or 1),
+            "total_sales": _num(r.get("Sum of Total Sales")),
+            "shipping_old": _num(r.get("Sum of Shipping Fees")),
+            "cust_old": _num(r.get("Sum of customer Fees")),
+            "weight": _num(r.get("Sum of Wighted Per product")),
+            "pieces": _int(r.get("count of pices"), 1),
         })
 
     base = pd.DataFrame(rows)
