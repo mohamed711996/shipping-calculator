@@ -165,23 +165,29 @@ def scale_prices(courier, pct=0.0, add=0.0, set_to=None):
 # ---------------------------------------------------------------- old data analysis
 def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
     import pandas as pd
-    import math
 
     def _num(v, default=0.0):
         try:
-            if v is None or (isinstance(v, float) and pd.isna(v)):
+            if v is None:
+                return default
+            if isinstance(v, float) and pd.isna(v):
                 return default
             if isinstance(v, str):
                 v = v.strip()
                 if v in ("", "#N/A", "N/A", "nan", "NaN"):
                     return default
-            return float(v)
+            f = float(v)
+            if pd.isna(f):
+                return default
+            return f
         except (TypeError, ValueError):
             return default
 
     def _int(v, default=1):
         try:
-            if v is None or (isinstance(v, float) and pd.isna(v)):
+            if v is None:
+                return default
+            if isinstance(v, float) and pd.isna(v):
                 return default
             if isinstance(v, str):
                 v = v.strip()
@@ -195,7 +201,6 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
             return default
 
     def _is_vendor_old(company_name):
-        """أرامكس وأوبر = كوريير. أي حاجة تانية = فيندور في التحليل."""
         n = (company_name or "").strip().lower()
         if not n:
             return True
@@ -206,7 +211,6 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
         return True
 
     def _vendor_cost_in_analysis(courier, gov, total_weight, customers):
-        """نفس _price_vendor بس بقاعدة 15 كجم للتحليل."""
         trips_cfg = courier.get("trip_costs", {})
         row = trips_cfg.get(gov)
         if not row:
@@ -257,11 +261,9 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
         piece_weights = [total_weight / pieces] * pieces
         customers = group_customers.get((state, r["bolesa"]), 1)
 
-        # ---- كوريير (per-piece): بوسطا/بوليصا/ARRIVE/J&T/أرامكس/أوبر
         ok_courier, _ = compare(couriers, gov_key, piece_weights, r["total_sales"], customers)
         courier_best = ok_courier[0] if ok_courier else None
 
-        # ---- فيندور (per-trip): طارق سامي وأي شركة قديمة غير أرامكس/أوبر
         vendor_best = None
         vendor_best_cost = None
         if _is_vendor_old(r["company_old"]):
@@ -275,7 +277,6 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
                     vendor_best_cost = fee
                     vendor_best = {"name": name, "total": fee}
 
-        # ---- اختيار الأرخص بين الكوريير والفيندور
         candidates = []
         if courier_best:
             candidates.append({"name": courier_best["name"], "total": courier_best["total"], "type": "courier"})
@@ -288,7 +289,6 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
         old_cost = r["shipping_old"]
         new_cost = best["total"]
 
-        # ---- المقارنة العادلة: min(القديمة, الجديدة)
         if old_cost <= new_cost:
             best_option = "Old (keep)"
             final_cost = old_cost
@@ -356,7 +356,6 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
                 "Saving": round(saving, 2),
                 "Saving %": round(pct, 1),
                 "Avg saving per order": round(saving / n_orders, 2) if n_orders else 0,
-                # ---- جديد
                 "Avg order value": round(avg_order_value, 2),
                 "Avg new cost (per order)": round(avg_new_cost, 2),
                 "Avg customer pays (per order)": round(avg_customer_pays, 2),
@@ -388,7 +387,6 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
             "Saving": round(saving, 2),
             "Saving %": round(pct, 1),
             "Avg saving per order": round(saving / n_orders_total, 2) if n_orders_total else 0,
-            # ---- جديد
             "Avg order value": round(detail["Total sales"].sum() / n_orders_total, 2) if n_orders_total else 0,
             "Avg new cost (per order)": round(new_cost_total / n_orders_total, 2) if n_orders_total else 0,
             "Avg customer pays (per order)": round(customer_pays_total / n_orders_total, 2) if n_orders_total else 0,
