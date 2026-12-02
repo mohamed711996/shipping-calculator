@@ -165,6 +165,7 @@ def scale_prices(courier, pct=0.0, add=0.0, set_to=None):
 # ---------------------------------------------------------------- old data analysis
 def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
     import pandas as pd
+    import math
 
     def _num(v, default=0.0):
         try:
@@ -192,6 +193,35 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
             return max(1, int(round(f)))
         except (TypeError, ValueError):
             return default
+
+    def _is_vendor_old(company_name):
+        """أرامكس وأوبر = كوريير. أي حاجة تانية = فيندور في التحليل."""
+        n = (company_name or "").strip().lower()
+        if not n:
+            return True
+        if "aramex" in n or "أرامكس" in n:
+            return False
+        if "اوبر" in n or "أوبر" in n or "ober" in n or "uber" in n:
+            return False
+        return True
+
+    def _vendor_cost_in_analysis(courier, gov, total_weight, customers):
+        """نفس _price_vendor بس بقاعدة 15 كجم للتحليل."""
+        trips_cfg = courier.get("trip_costs", {})
+        row = trips_cfg.get(gov)
+        if not row:
+            return None
+        trip = row.get("trip_cost")
+        if trip is None:
+            return None
+        max_kg = courier.get("max_kg_per_trip") or 15
+        trips = max(1, math.ceil(total_weight / max_kg))
+        fee = float(trip) * trips
+        mx = row.get("max_customers")
+        ex = row.get("extra_customer_fee") or 0
+        if mx is not None and customers > mx and ex:
+            fee += (customers - mx) * ex
+        return fee
 
     df = df.copy()
     df.columns = [str(c).strip() for c in df.columns]
@@ -222,30 +252,71 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
     for _, r in base.iterrows():
         state = r["State"]
         gov_key = state.split(" (")[0] if " (" in state else state
-        weight = max(r["weight"], 0.01)
+        total_weight = max(r["weight"], 0.01)
         pieces = max(int(r["pieces"]), 1)
-        weights = [weight / pieces] * pieces
+        piece_weights = [total_weight / pieces] * pieces
         customers = group_customers.get((state, r["bolesa"]), 1)
 
-        ok, _ = compare(couriers, gov_key, weights, r["total_sales"], customers)
-        if not ok:
+        # ---- كوريير (per-piece): بوسطا/بوليصا/ARRIVE/J&T/أرامكس/أوبر
+        ok_courier, _ = compare(couriers, gov_key, piece_weights, r["total_sales"], customers)
+        courier_best = ok_courier[0] if ok_courier else None
+
+        # ---- فيندور (per-trip): طارق سامي وأي شركة قديمة غير أرامكس/أوبر
+        vendor_best = None
+        vendor_best_cost = None
+        if _is_vendor_old(r["company_old"]):
+            for name, c in couriers.items():
+                if c.get("type") != "vendor" or not c.get("enabled", True):
+                    continue
+                fee = _vendor_cost_in_analysis(c, gov_key, total_weight, customers)
+                if fee is None:
+                    continue
+                if vendor_best_cost is None or fee < vendor_best_cost:
+                    vendor_best_cost = fee
+                    vendor_best = {"name": name, "total": fee}
+
+        # ---- اختيار الأرخص بين الكوريير والفيندور
+        candidates = []
+        if courier_best:
+            candidates.append({"name": courier_best["name"], "total": courier_best["total"], "type": "courier"})
+        if vendor_best:
+            candidates.append({"name": vendor_best["name"], "total": vendor_best["total"], "type": "vendor"})
+        if not candidates:
             continue
-        best = ok[0]
+        best = min(candidates, key=lambda x: x["total"])
+
+        old_cost = r["shipping_old"]
+        new_cost = best["total"]
+
+        # ---- المقارنة العادلة: min(القديمة, الجديدة)
+        if old_cost <= new_cost:
+            best_option = "Old (keep)"
+            final_cost = old_cost
+        else:
+            best_option = best["name"]
+            final_cost = new_cost
+
         rec = {
             "State": state,
             "Bolesa": r["bolesa"],
             "Old company": r["company_old"],
-            "Old cost": round(r["shipping_old"], 2),
+            "Old cost": round(old_cost, 2),
             "Old customer pays": round(r["cust_old"], 2),
             "Best new company": best["name"],
-            "New cost (cheapest)": round(best["total"], 2),
+            "Best new type": "فيندور" if best["type"] == "vendor" else "شركة شحن",
+            "New cost (cheapest)": round(new_cost, 2),
+            "Best option": best_option,
+            "Final cost": round(final_cost, 2),
+            "Saving vs old cost": round(old_cost - final_cost, 2),
             "Total sales": round(r["total_sales"], 2),
-            "Saving vs old cost": round(r["shipping_old"] - best["total"], 2),
+            "Weight (kg)": round(total_weight, 2),
+            "Pieces": pieces,
+            "Customers": customers,
         }
         for sc in scenarios:
             company_share = r["total_sales"] * sc
-            company_pays = min(best["total"], company_share)
-            customer_pays = max(0.0, best["total"] - company_share)
+            company_pays = min(final_cost, company_share)
+            customer_pays = max(0.0, final_cost - company_share)
             rec[f"Company pays @{sc*100:.1f}%"] = round(company_pays, 2)
             rec[f"Customer pays @{sc*100:.1f}%"] = round(customer_pays, 2)
         detail_rows.append(rec)
@@ -260,7 +331,7 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
         old_we = max(0.0, old_cost - g["cust_old"].sum())
         n_orders = len(g)
         gov_detail = detail[detail["State"] == gov]
-        new_cost = gov_detail["New cost (cheapest)"].sum()
+        new_cost = gov_detail["Final cost"].sum()
         for sc in scenarios:
             company_share = (g["total_sales"] * sc).sum()
             company_pays = min(new_cost, company_share)
@@ -295,7 +366,7 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
             "Scenario": f"{sc*100:.1f}%",
             "Orders": len(detail),
             "Old cost": round(detail["Old cost"].sum(), 2),
-            "New cost (cheapest)": round(detail["New cost (cheapest)"].sum(), 2),
+            "New cost (cheapest)": round(detail["Final cost"].sum(), 2),
             "Company pays": round(new_we, 2),
             "Customer pays": round(sub["Customer pays"].sum(), 2),
             "Old we paid": round(old_we, 2),
