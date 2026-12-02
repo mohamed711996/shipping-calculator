@@ -11,9 +11,18 @@ BANDS = engine.BANDS
 NEW = "➕ New courier"
 TRIP_TYPES = ["دبابة", "نقل"]
 
+# كل محافظات مصر (للفيندور)
+EGYPT_GOVS = [
+    "Cairo", "Giza", "Alexandria", "Al Sharqia", "Asyut", "Beheira", "Beni Suef",
+    "Dakahlia", "Faiyum", "Gharbia", "Hurghada", "Ismailia", "Kafr el-Sheikh",
+    "Minya", "Monufia", "Qalyubia", "Qena", "Sohag", "Suez", "Delta", "Aswan",
+    "Sina", "North Coast", "Matrouh", "Red Sea", "New Valley", "Luxor",
+]
+
 st.set_page_config(page_title="Shipping calculator", page_icon="📦", layout="wide")
 
 
+# ------------------------------------------------------------------ data
 def load_defaults():
     with open(DEFAULT_FILE, encoding="utf-8") as f:
         return json.load(f)
@@ -46,7 +55,10 @@ couriers = st.session_state["couriers"]
 def all_governorates():
     s = set()
     for c in couriers.values():
-        s.update(c.get("prices", {}).keys())
+        if c.get("type") == "vendor":
+            s.update(c.get("trip_costs", {}).keys())
+        else:
+            s.update(c.get("prices", {}).keys())
     return sorted(s) or ["Cairo"]
 
 
@@ -54,14 +66,17 @@ def flash(msg):
     st.session_state["flash"] = msg
 
 
-# ---------------- sidebar
+# ------------------------------------------------------------------ sidebar
 with st.sidebar:
     st.header("Couriers in the comparison")
     for name, c in couriers.items():
-        c["enabled"] = st.checkbox(name, value=c.get("enabled", True), key="en_" + name)
+        label = name + (" (فيندور)" if c.get("type") == "vendor" else "")
+        c["enabled"] = st.checkbox(label, value=c.get("enabled", True), key="en_" + name)
     st.caption("Untick to exclude. طارق سامي/أوبر/Forward Delivery/أرامكس نيو مش موجودين.")
     st.divider()
-    st.download_button("Download prices (JSON)", json.dumps(couriers, indent=1, ensure_ascii=False), file_name="couriers.json")
+    st.download_button("Download prices (JSON)",
+                       json.dumps(couriers, indent=1, ensure_ascii=False),
+                       file_name="couriers.json")
     up = st.file_uploader("Load prices (JSON)", type=["json"])
     if up is not None and st.button("Apply uploaded prices"):
         try:
@@ -83,7 +98,7 @@ st.title("📦 Shipping calculator — couriers + vendors")
 tab_calc, tab_edit, tab_help = st.tabs(["Calculator", "Edit / add", "Help"])
 
 
-# ---------------- calculator
+# ------------------------------------------------------------------ calculator
 with tab_calc:
     govs = all_governorates()
     c1, c2, c3 = st.columns(3)
@@ -96,9 +111,11 @@ with tab_calc:
     weights = []
     cols = st.columns(min(int(n_pieces), 5))
     for i in range(int(n_pieces)):
-        w = cols[i % len(cols)].number_input(f"Piece {i+1} weight (kg)", min_value=0.1, value=1.0, step=0.5, key=f"w{i}")
+        w = cols[i % len(cols)].number_input(
+            f"Piece {i+1} weight (kg)", min_value=0.1, value=1.0, step=0.5, key=f"w{i}")
         weights.append(float(w))
-    st.caption(f"{len(weights)} piece(s): " + ", ".join(f"{w:.2f} kg" for w in weights) + f"  |  total {sum(weights):.2f} kg")
+    st.caption(f"{len(weights)} piece(s): " + ", ".join(f"{w:.2f} kg" for w in weights)
+               + f"  |  total {sum(weights):.2f} kg")
 
     ok, bad = engine.compare(couriers, gov, weights, value, customers)
 
@@ -108,7 +125,8 @@ with tab_calc:
         m1, m2 = st.columns(2)
         m1.metric("Cheapest", ok[0]["name"], f"EGP {ok[0]['total']:,.2f}")
         if len(ok) > 1:
-            m2.metric("Runner-up", ok[1]["name"], f"+EGP {ok[1]['total'] - ok[0]['total']:,.2f}", delta_color="inverse")
+            m2.metric("Runner-up", ok[1]["name"], f"+EGP {ok[1]['total'] - ok[0]['total']:,.2f}",
+                      delta_color="inverse")
 
         rows = []
         best = ok[0]["total"]
@@ -143,12 +161,13 @@ with tab_calc:
 
     if bad:
         st.subheader("Not available for this order")
-        st.dataframe(pd.DataFrame([{"Courier": r["name"], "Why": r["reason"]} for r in bad]), hide_index=True, use_container_width=True)
+        st.dataframe(pd.DataFrame([{"Courier": r["name"], "Why": r["reason"]} for r in bad]),
+                     hide_index=True, use_container_width=True)
 
 
-# ---------------- edit / add
+# ------------------------------------------------------------------ edit / add
 with tab_edit:
-    st.write("Add or edit a courier or a vendor. Vendor = per-trip pricing; courier = per-piece pricing.")
+    st.write("Add or edit a courier or a vendor. Vendor = per-trip pricing per governorate; courier = per-piece pricing.")
     sel = st.selectbox("Entry", list(couriers.keys()) + [NEW])
     is_new = sel == NEW
 
@@ -162,6 +181,11 @@ with tab_edit:
                     format_func=lambda k: "شركة شحن (Courier)" if k == "courier" else "فيندور (Vendor)",
                     horizontal=True)
 
+    # متغيرات لازم تكون موجودة قبل الفورم
+    tdf = gdf = sdf = None
+    trip_cost = max_cust = extra_fee = trip_type = None
+    has_limit = limit = mode = thr = perkg = fpp = fpo = None
+
     with st.form("edit_form"):
         name = st.text_input("Name", value=cur.get("name", ""))
         enabled = st.checkbox("Included in comparisons", value=cur.get("enabled", True))
@@ -169,17 +193,25 @@ with tab_edit:
 
         # ---- vendor fields
         if kind == "vendor":
-            st.subheader("Vendor (per-trip pricing)")
-            v1, v2, v3 = st.columns(3)
-            trip_cost = v1.number_input("Trip cost (EGP)", min_value=0.0,
-                                        value=float(cur.get("fixed_trip_cost") or 0.0), step=50.0)
+            st.subheader("Vendor — trip cost per governorate")
+            st.caption("Trip cost is charged once per trip (any number of pieces). Empty = not served.")
+            gov_list = sorted(set(EGYPT_GOVS + list((cur.get("trip_costs") or {}).keys())))
+            tdf = pd.DataFrame(
+                [{"Governorate": g, "Trip cost (EGP)": (cur.get("trip_costs") or {}).get(g)} for g in gov_list],
+                columns=["Governorate", "Trip cost (EGP)"]
+            )
+            tdf = st.data_editor(tdf, num_rows="dynamic", use_container_width=True,
+                                 key=f"trip_{sel}_{st.session_state.get('ver',0)}",
+                                 column_config={
+                                     "Governorate": st.column_config.TextColumn("Governorate"),
+                                     "Trip cost (EGP)": st.column_config.NumberColumn("Trip cost (EGP)", min_value=0.0)})
+            v2, v3, v4 = st.columns(3)
             max_cust = v2.number_input("Max customers before extra fee (0 = no limit)", min_value=0,
                                        value=int(cur.get("max_customers") or 0), step=1)
             extra_fee = v3.number_input("Extra fee per customer above max (EGP)", min_value=0.0,
                                         value=float(cur.get("extra_customer_fee") or 0.0), step=5.0)
-            trip_type = st.selectbox("Trip type", TRIP_TYPES,
+            trip_type = v4.selectbox("Trip type", TRIP_TYPES,
                                      index=TRIP_TYPES.index(cur.get("trip_type")) if cur.get("trip_type") in TRIP_TYPES else 0)
-            st.caption("Trip cost is charged once per trip (any number of pieces). Customers beyond max add the extra fee.")
 
         # ---- courier fields
         else:
@@ -231,10 +263,19 @@ with tab_edit:
             st.error("Name already exists.")
         else:
             if kind == "vendor":
+                trip_costs = {}
+                if tdf is not None:
+                    for _, r in tdf.iterrows():
+                        g = str(r.get("Governorate") or "").strip()
+                        if not g or g.lower() == "nan":
+                            continue
+                        v = r.get("Trip cost (EGP)")
+                        if pd.notna(v):
+                            trip_costs[g] = float(v)
                 new = dict(name=nm, type="vendor", enabled=enabled, notes=notes,
-                           fixed_trip_cost=float(trip_cost),
+                           trip_costs=trip_costs,
                            max_customers=(int(max_cust) if max_cust else None),
-                           extra_customer_fee=float(extra_fee),
+                           extra_customer_fee=float(extra_fee or 0),
                            trip_type=trip_type)
             else:
                 prices = {}
@@ -253,8 +294,8 @@ with tab_edit:
                                 "apply_on": r.get("apply_on") if r.get("apply_on") in ("whole", "excess") else "whole"})
                 new = dict(name=nm, type="courier", enabled=enabled, notes=notes, prices=prices,
                            max_weight_exclusive=float(limit) if has_limit else None,
-                           over_mode=mode, over_threshold_kg=float(thr), over_price_per_kg=float(perkg),
-                           fixed_per_piece=float(fpp), fixed_per_order=float(fpo), surcharges=sur)
+                           over_mode=mode, over_threshold_kg=float(thr or 0), over_price_per_kg=float(perkg or 0),
+                           fixed_per_piece=float(fpp or 0), fixed_per_order=float(fpo or 0), surcharges=sur)
             if not is_new and nm != sel:
                 couriers.pop(sel, None)
             couriers[nm] = new
@@ -276,15 +317,14 @@ with tab_edit:
             st.rerun()
 
 
-# ---------------- help
+# ------------------------------------------------------------------ help
 with tab_help:
     st.markdown("""
 **Courier (شركة شحن):** per-piece pricing. Bosta = new waybill every 20 kg; Bolesa = first 5 kg then +4 EGP/kg;
 ARRIVE / J&T max 5 kg per piece; Aramex = flat average per region+band.
 
-**Vendor (فيندور):** per-trip pricing. The trip cost is charged once per trip (any number of pieces).
-If the number of customers exceeds `max_customers`, each extra customer adds `extra_customer_fee`.
-`trip_type` is either دبابة or نقل. `capacity_per_trip` and dimensions are reserved for later.
+**Vendor (فيندور):** per-trip pricing. لكل محافظة سعر نقلة خاص. النقلة بتتحسب مرة واحدة مهما كان عدد البيسات.
+لو عدد العملاء عدى `max_customers`، كل عميل زيادة بيضيف `extra_customer_fee`. `trip_type` = دبابة أو نقل.
 
 **Removed:** Forward Delivery, Ober, Tarek Sami (vendor), ARAMEX New.
 """)
