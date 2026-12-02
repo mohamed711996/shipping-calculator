@@ -87,16 +87,18 @@ def _surcharge(courier, order_value):
 
 # ---------------------------------------------------------------- vendor
 def _price_vendor(courier, gov, customers):
-    """Per-trip pricing. Trip cost comes from the per-governorate grid."""
     trips = courier.get("trip_costs", {})
-    trip = trips.get(gov)
-    if trip is None:
+    row = trips.get(gov)
+    if not row:
         return None, None, f"vendor has no trip cost for {gov}"
+    trip = row.get("trip_cost")
+    if trip is None:
+        return None, None, f"vendor not available for {gov}"
 
     fee = float(trip)
     lines = [f"trip cost {gov} = {trip:g}"]
-    mx = courier.get("max_customers")
-    ex = courier.get("extra_customer_fee") or 0
+    mx = row.get("max_customers")
+    ex = row.get("extra_customer_fee") or 0
     if mx is not None and customers > mx and ex:
         extra = (customers - mx) * ex
         fee += extra
