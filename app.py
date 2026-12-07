@@ -190,46 +190,33 @@ with tab_edit:
         notes = st.text_area("Notes", value=cur.get("notes", ""))
 
         if kind == "vendor":
+            # ---- Vendor: full grid (as before)
             st.subheader("Vendor — trip cost and customer limit per governorate")
             st.caption("Trip cost is charged once per trip. Empty trip cost = not served. "
                        "Empty max customers = no limit.")
             existing = cur.get("trip_costs") or {}
-            all_govs = sorted(set(EGYPT_GOVS + list(existing.keys())))
-            selected = st.multiselect(
-                "المحافظات اللي عايز تضيفها/تعدلها (اختار من القائمة)",
-                all_govs,
-                default=[g for g in all_govs if g in existing],
-                key=f"gov_sel_{sel}_{st.session_state.get('ver',0)}",
+            gov_list = sorted(set(EGYPT_GOVS + list(existing.keys())))
+            tdf = pd.DataFrame(
+                [{"Governorate": g,
+                  "Trip cost (EGP)": (existing.get(g) or {}).get("trip_cost"),
+                  "Max customers": (existing.get(g) or {}).get("max_customers"),
+                  "Extra fee per extra customer (EGP)": (existing.get(g) or {}).get("extra_customer_fee")}
+                 for g in gov_list],
+                columns=["Governorate", "Trip cost (EGP)", "Max customers", "Extra fee per extra customer (EGP)"]
             )
-            new_gov = st.text_input(
-                "أو ضيف محافظة جديدة (اكتب اسمها)",
-                key=f"new_gov_{sel}_{st.session_state.get('ver',0)}",
-            ).strip()
-            if new_gov and new_gov not in selected:
-                selected = selected + [new_gov]
-            if not selected:
-                st.info("اختار محافظة واحدة على الأقل من القائمة أو ضيف محافظة جديدة.")
-            else:
-                tdf = pd.DataFrame(
-                    [{"Governorate": g,
-                      "Trip cost (EGP)": (existing.get(g) or {}).get("trip_cost"),
-                      "Max customers": (existing.get(g) or {}).get("max_customers"),
-                      "Extra fee per extra customer (EGP)": (existing.get(g) or {}).get("extra_customer_fee")}
-                     for g in selected],
-                    columns=["Governorate", "Trip cost (EGP)", "Max customers", "Extra fee per extra customer (EGP)"]
-                )
-                tdf = st.data_editor(
-                    tdf, num_rows="dynamic", use_container_width=True,
-                    key=f"trip_{sel}_{st.session_state.get('ver',0)}",
-                    column_config={
-                        "Governorate": st.column_config.TextColumn("Governorate"),
-                        "Trip cost (EGP)": st.column_config.NumberColumn("Trip cost (EGP)", min_value=0.0),
-                        "Max customers": st.column_config.NumberColumn("Max customers", min_value=0),
-                        "Extra fee per extra customer (EGP)": st.column_config.NumberColumn("Extra fee per extra customer (EGP)", min_value=0.0),
-                    })
+            tdf = st.data_editor(
+                tdf, num_rows="dynamic", use_container_width=True,
+                key=f"trip_{sel}_{st.session_state.get('ver',0)}",
+                column_config={
+                    "Governorate": st.column_config.TextColumn("Governorate"),
+                    "Trip cost (EGP)": st.column_config.NumberColumn("Trip cost (EGP)", min_value=0.0),
+                    "Max customers": st.column_config.NumberColumn("Max customers", min_value=0),
+                    "Extra fee per extra customer (EGP)": st.column_config.NumberColumn("Extra fee per extra customer (EGP)", min_value=0.0),
+                })
             trip_type = st.selectbox("Trip type", TRIP_TYPES,
                                      index=TRIP_TYPES.index(cur.get("trip_type")) if cur.get("trip_type") in TRIP_TYPES else 0)
         else:
+            # ---- Courier: weight rules + COD + governorate selector + grid
             st.subheader("Weight rules (per piece)")
             w1, w2 = st.columns(2)
             has_limit = w1.checkbox("Not available for heavy pieces", value=bool(cur.get("max_weight_exclusive")))
@@ -260,12 +247,35 @@ with tab_edit:
                                      "apply_on": st.column_config.SelectboxColumn("Apply to", options=["whole", "excess"])})
 
             st.subheader("Price per piece by governorate and weight band")
-            gdf = pd.DataFrame([{"Governorate": g, **{b: (row or {}).get(b) for b in BANDS}}
-                                for g, row in cur.get("prices", {}).items()], columns=["Governorate"] + BANDS)
-            gdf = st.data_editor(gdf, num_rows="dynamic", use_container_width=True,
-                                 key=f"grid_{sel}_{st.session_state.get('ver',0)}",
-                                 column_config={"Governorate": st.column_config.TextColumn("Governorate"),
-                                                **{b: st.column_config.NumberColumn(b, min_value=0.0) for b in BANDS}})
+            st.caption("اختار المحافظات من القائمة، أو ضيف محافظة جديدة في الخانة اللي تحت.")
+            existing_prices = cur.get("prices") or {}
+            all_govs_courier = sorted(set(EGYPT_GOVS + list(existing_prices.keys())))
+            selected_govs = st.multiselect(
+                "المحافظات اللي عايز تضيفها/تعدلها",
+                all_govs_courier,
+                default=[g for g in all_govs_courier if g in existing_prices],
+                key=f"cgov_sel_{sel}_{st.session_state.get('ver',0)}",
+            )
+            new_gov_courier = st.text_input(
+                "أو ضيف محافظة جديدة (اكتب اسمها)",
+                key=f"cnew_gov_{sel}_{st.session_state.get('ver',0)}",
+            ).strip()
+            if new_gov_courier and new_gov_courier not in selected_govs:
+                selected_govs = selected_govs + [new_gov_courier]
+
+            if not selected_govs:
+                st.info("اختار محافظة واحدة على الأقل أو ضيف محافظة جديدة.")
+                gdf = pd.DataFrame(columns=["Governorate"] + BANDS)
+            else:
+                gdf = pd.DataFrame(
+                    [{"Governorate": g, **{b: (existing_prices.get(g) or {}).get(b) for b in BANDS}}
+                     for g in selected_govs],
+                    columns=["Governorate"] + BANDS
+                )
+                gdf = st.data_editor(gdf, num_rows="dynamic", use_container_width=True,
+                                     key=f"grid_{sel}_{st.session_state.get('ver',0)}",
+                                     column_config={"Governorate": st.column_config.TextColumn("Governorate"),
+                                                    **{b: st.column_config.NumberColumn(b, min_value=0.0) for b in BANDS}})
 
         submitted = st.form_submit_button("Save")
 
@@ -298,19 +308,21 @@ with tab_edit:
                            trip_costs=trip_costs, trip_type=trip_type)
             else:
                 prices = {}
-                for _, r in gdf.iterrows():
-                    g = str(r.get("Governorate") or "").strip()
-                    if not g or g.lower() == "nan":
-                        continue
-                    prices[g] = {b: (None if pd.isna(r[b]) else float(r[b])) for b in BANDS}
+                if gdf is not None and not gdf.empty:
+                    for _, r in gdf.iterrows():
+                        g = str(r.get("Governorate") or "").strip()
+                        if not g or g.lower() == "nan":
+                            continue
+                        prices[g] = {b: (None if pd.isna(r[b]) else float(r[b])) for b in BANDS}
                 sur = []
-                for _, r in sdf.iterrows():
-                    if pd.isna(r.get("min_order_value")) and pd.isna(r.get("percent")) and pd.isna(r.get("fixed")):
-                        continue
-                    sur.append({"min_order_value": 0.0 if pd.isna(r.get("min_order_value")) else float(r["min_order_value"]),
-                                "percent": 0.0 if pd.isna(r.get("percent")) else float(r["percent"]),
-                                "fixed": 0.0 if pd.isna(r.get("fixed")) else float(r["fixed"]),
-                                "apply_on": r.get("apply_on") if r.get("apply_on") in ("whole", "excess") else "whole"})
+                if sdf is not None:
+                    for _, r in sdf.iterrows():
+                        if pd.isna(r.get("min_order_value")) and pd.isna(r.get("percent")) and pd.isna(r.get("fixed")):
+                            continue
+                        sur.append({"min_order_value": 0.0 if pd.isna(r.get("min_order_value")) else float(r["min_order_value"]),
+                                    "percent": 0.0 if pd.isna(r.get("percent")) else float(r["percent"]),
+                                    "fixed": 0.0 if pd.isna(r.get("fixed")) else float(r["fixed"]),
+                                    "apply_on": r.get("apply_on") if r.get("apply_on") in ("whole", "excess") else "whole"})
                 new = dict(name=nm, type="courier", enabled=enabled, notes=notes, prices=prices,
                            max_weight_exclusive=float(limit) if has_limit else None,
                            over_mode=mode, over_threshold_kg=float(thr or 0), over_price_per_kg=float(perkg or 0),
@@ -409,10 +421,11 @@ with tab_help:
     st.markdown("""
 **Courier (شركة شحن):** per-piece pricing. Bosta = new waybill every 20 kg; Bolesa = first 5 kg then +4 EGP/kg;
 ARRIVE / J&T max 5 kg per piece; Aramex = flat average per region+band.
+في قسم Price per piece: اختار المحافظات من الـ multiselect، أو ضيف محافظة جديدة في الـ text input.
 
-**Vendor (فيندور):** per-trip pricing. لكل محافظة: Trip cost (فاضي = مش متاح), Max customers (فاضي = مفيش حد),
-Extra fee per extra customer. `trip_type` = دبابة أو نقل. الـ Calculator بيحسب نقلة واحدة مهما كان الوزن.
-لإضافة محافظة: اختار من الـ multiselect أو اكتب اسم جديد في الـ text input.
+**Vendor (فيندور):** per-trip pricing. grid كامل لكل المحافظات: Trip cost (فاضي = مش متاح),
+Max customers (فاضي = مفيش حد), Extra fee per extra customer. `trip_type` = دبابة أو نقل.
+الـ Calculator بيحسب نقلة واحدة مهما كان الوزن.
 
 **Old data analysis:** يرفع ملف الأوردرات القديمة. لكل أوردر:
 - **أرامكس وأوبر** → كوريير (per-piece).
@@ -420,8 +433,7 @@ Extra fee per extra customer. `trip_type` = دبابة أو نقل. الـ Calcu
 - المقارنة العادلة: `min(القديمة, الجديدة)` — لو القديمة أرخص تفضل (`Best option = "Old (keep)"`).
 - سيناريوهات 0.9% / 0.8% / 0.3% لنسبة اللي الشركة بتتحمله من سعر الأوردر.
 - الملخص فيه: `Cost saving (EGP)` + `Cost saving %` (من إجمالي التكلفة القديمة)،
-  و `Saving` + `Saving % (on company)` (من اللي الشركة كانت بتتحمله)،
-  و `Avg customer pays (per order)` + `Avg company pays (per order)` + `Customer pays %`.
+  و `Saving` + `Saving % (on company)`، و `Avg customer pays (per order)` + `Customer pays %`.
 - **ملخص الـ Zone** منفصل: متوسط تحمل العميل لكل Zone (Cairo & Giza 20 / delta & Alex 20 / Sohag / Aswan).
 - التفاصيل مخفية ورا زرار.
 
