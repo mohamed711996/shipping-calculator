@@ -15,7 +15,7 @@ EGYPT_GOVS = [
     "Cairo", "Giza", "Alexandria", "Al Sharqia", "Asyut", "Beheira", "Beni Suef",
     "Dakahlia", "Faiyum", "Gharbia", "Hurghada", "Ismailia", "Kafr el-Sheikh",
     "Minya", "Monufia", "Qalyubia", "Qena", "Sohag", "Suez", "Delta", "Aswan",
-    "Sina", "North Coast", "Matrouh", "Red Sea", "New Valley", "Luxor",
+    "Sina", "North Coast", "Matrouh", "Red Sea", "New Valley", "Luxor", "Damietta",
 ]
 
 st.set_page_config(page_title="Shipping calculator", page_icon="📦", layout="wide")
@@ -194,24 +194,39 @@ with tab_edit:
             st.caption("Trip cost is charged once per trip. Empty trip cost = not served. "
                        "Empty max customers = no limit.")
             existing = cur.get("trip_costs") or {}
-            gov_list = sorted(set(EGYPT_GOVS + list(existing.keys())))
-            tdf = pd.DataFrame(
-                [{"Governorate": g,
-                  "Trip cost (EGP)": (existing.get(g) or {}).get("trip_cost"),
-                  "Max customers": (existing.get(g) or {}).get("max_customers"),
-                  "Extra fee per extra customer (EGP)": (existing.get(g) or {}).get("extra_customer_fee")}
-                 for g in gov_list],
-                columns=["Governorate", "Trip cost (EGP)", "Max customers", "Extra fee per extra customer (EGP)"]
+            all_govs = sorted(set(EGYPT_GOVS + list(existing.keys())))
+            selected = st.multiselect(
+                "المحافظات اللي عايز تضيفها/تعدلها (اختار من القائمة)",
+                all_govs,
+                default=[g for g in all_govs if g in existing],
+                key=f"gov_sel_{sel}_{st.session_state.get('ver',0)}",
             )
-            tdf = st.data_editor(
-                tdf, num_rows="dynamic", use_container_width=True,
-                key=f"trip_{sel}_{st.session_state.get('ver',0)}",
-                column_config={
-                    "Governorate": st.column_config.TextColumn("Governorate"),
-                    "Trip cost (EGP)": st.column_config.NumberColumn("Trip cost (EGP)", min_value=0.0),
-                    "Max customers": st.column_config.NumberColumn("Max customers", min_value=0),
-                    "Extra fee per extra customer (EGP)": st.column_config.NumberColumn("Extra fee per extra customer (EGP)", min_value=0.0),
-                })
+            new_gov = st.text_input(
+                "أو ضيف محافظة جديدة (اكتب اسمها)",
+                key=f"new_gov_{sel}_{st.session_state.get('ver',0)}",
+            ).strip()
+            if new_gov and new_gov not in selected:
+                selected = selected + [new_gov]
+            if not selected:
+                st.info("اختار محافظة واحدة على الأقل من القائمة أو ضيف محافظة جديدة.")
+            else:
+                tdf = pd.DataFrame(
+                    [{"Governorate": g,
+                      "Trip cost (EGP)": (existing.get(g) or {}).get("trip_cost"),
+                      "Max customers": (existing.get(g) or {}).get("max_customers"),
+                      "Extra fee per extra customer (EGP)": (existing.get(g) or {}).get("extra_customer_fee")}
+                     for g in selected],
+                    columns=["Governorate", "Trip cost (EGP)", "Max customers", "Extra fee per extra customer (EGP)"]
+                )
+                tdf = st.data_editor(
+                    tdf, num_rows="dynamic", use_container_width=True,
+                    key=f"trip_{sel}_{st.session_state.get('ver',0)}",
+                    column_config={
+                        "Governorate": st.column_config.TextColumn("Governorate"),
+                        "Trip cost (EGP)": st.column_config.NumberColumn("Trip cost (EGP)", min_value=0.0),
+                        "Max customers": st.column_config.NumberColumn("Max customers", min_value=0),
+                        "Extra fee per extra customer (EGP)": st.column_config.NumberColumn("Extra fee per extra customer (EGP)", min_value=0.0),
+                    })
             trip_type = st.selectbox("Trip type", TRIP_TYPES,
                                      index=TRIP_TYPES.index(cur.get("trip_type")) if cur.get("trip_type") in TRIP_TYPES else 0)
         else:
@@ -339,7 +354,7 @@ with tab_old:
                 odf = pd.read_csv(up)
             else:
                 odf = pd.read_excel(up, sheet_name=0)
-            result, detail = engine.analyze_old_data(couriers, odf, tuple(scenarios) or (0.009,))
+            result, detail, zone_df = engine.analyze_old_data(couriers, odf, tuple(scenarios) or (0.009,))
 
             if result.empty:
                 st.warning("الملف فاضي أو الأعمدة مش مطابقة.")
@@ -365,6 +380,16 @@ with tab_old:
                     result.to_csv(index=False),
                     file_name="savings_by_governorate.csv")
 
+                if not zone_df.empty:
+                    st.divider()
+                    st.subheader("🗺️ ملخص الـ Zone — العميل هيتحمل كام في المتوسط")
+                    st.caption("متوسط تحمل العميل لكل Zone (مش محافظة).")
+                    st.dataframe(zone_df, hide_index=True, use_container_width=True)
+                    st.download_button(
+                        "Download Zone summary (CSV)",
+                        zone_df.to_csv(index=False),
+                        file_name="savings_by_zone.csv")
+
                 st.divider()
                 with st.expander("🔍 عرض التفاصيل الكاملة (كل أوردر + الشركة الفايزة)"):
                     if detail.empty:
@@ -387,6 +412,7 @@ ARRIVE / J&T max 5 kg per piece; Aramex = flat average per region+band.
 
 **Vendor (فيندور):** per-trip pricing. لكل محافظة: Trip cost (فاضي = مش متاح), Max customers (فاضي = مفيش حد),
 Extra fee per extra customer. `trip_type` = دبابة أو نقل. الـ Calculator بيحسب نقلة واحدة مهما كان الوزن.
+لإضافة محافظة: اختار من الـ multiselect أو اكتب اسم جديد في الـ text input.
 
 **Old data analysis:** يرفع ملف الأوردرات القديمة. لكل أوردر:
 - **أرامكس وأوبر** → كوريير (per-piece).
@@ -396,6 +422,7 @@ Extra fee per extra customer. `trip_type` = دبابة أو نقل. الـ Calcu
 - الملخص فيه: `Cost saving (EGP)` + `Cost saving %` (من إجمالي التكلفة القديمة)،
   و `Saving` + `Saving % (on company)` (من اللي الشركة كانت بتتحمله)،
   و `Avg customer pays (per order)` + `Avg company pays (per order)` + `Customer pays %`.
+- **ملخص الـ Zone** منفصل: متوسط تحمل العميل لكل Zone (Cairo & Giza 20 / delta & Alex 20 / Sohag / Aswan).
 - التفاصيل مخفية ورا زرار.
 
 **Removed:** Forward Delivery, Ober, Tarek Sami (vendor), ARAMEX New.
