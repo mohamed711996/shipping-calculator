@@ -16,6 +16,29 @@ BANDS = ["0-2", "2-5", "5-20", "20+"]
 BAND_LABELS = BANDS
 VENDOR_MAX_KG = 15  # fixed in Old data analysis
 
+ZONE_MAP = {
+    "Al Sharqia": "delta & Alex 20",
+    "Alexandria": "delta & Alex 20",
+    "Asyut": "Sohag",
+    "Beheira": "delta & Alex 20",
+    "Beni Suef": "Sohag",
+    "Cairo": "Cairo & Giza 20",
+    "Dakahlia": "delta & Alex 20",
+    "Damietta": "delta & Alex 20",
+    "Faiyum": "Sohag",
+    "Gharbia": "delta & Alex 20",
+    "Giza": "Cairo & Giza 20",
+    "Hurghada": "Aswan",
+    "Ismailia": "delta & Alex 20",
+    "Kafr el-Sheikh": "delta & Alex 20",
+    "Minya": "Sohag",
+    "Monufia": "delta & Alex 20",
+    "Qalyubia": "delta & Alex 20",
+    "Qena": "Aswan",
+    "Sohag": "Sohag",
+    "Suez": "delta & Alex 20",
+}
+
 
 def band_of(weight):
     if weight <= 2:
@@ -251,7 +274,7 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
 
     base = pd.DataFrame(rows)
     if base.empty:
-        return pd.DataFrame(), pd.DataFrame()
+        return pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
 
     group_customers = base.groupby(["State", "bolesa"]).size().to_dict()
 
@@ -326,8 +349,9 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
 
     detail = pd.DataFrame(detail_rows)
     if detail.empty:
-        return pd.DataFrame(), detail
+        return pd.DataFrame(), detail, pd.DataFrame()
 
+    # ---- Governorate summary
     summary_rows = []
     for gov, g in base.groupby("State"):
         old_cost = g["shipping_old"].sum()
@@ -371,6 +395,7 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
 
     summary = pd.DataFrame(summary_rows)
 
+    # ---- Grand totals
     totals_rows = []
     for sc in scenarios:
         sub = summary[summary["Scenario"] == f"{sc*100:.1f}%"]
@@ -404,5 +429,32 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
             "Customer pays %": round((customer_pays_total / new_cost_total * 100) if new_cost_total else 0, 1),
         })
     totals = pd.DataFrame(totals_rows)
+    summary_full = pd.concat([summary, totals], ignore_index=True)
 
-    return pd.concat([summary, totals], ignore_index=True), detail
+    # ---- Zone summary (customer pays average per zone)
+    detail["Zone"] = detail["State"].str.split(" (").str[0].map(ZONE_MAP).fillna("Other")
+    zone_rows = []
+    for zone, gz in detail.groupby("Zone"):
+        n = len(gz)
+        if n == 0:
+            continue
+        for sc in scenarios:
+            company_share = (gz["Total sales"] * sc).sum()
+            new_cost_zone = gz["Final cost"].sum()
+            company_pays_zone = min(new_cost_zone, company_share)
+            customer_pays_zone = max(0.0, new_cost_zone - company_share)
+            zone_rows.append({
+                "Zone": zone,
+                "Scenario": f"{sc*100:.1f}%",
+                "Orders": n,
+                "New cost": round(new_cost_zone, 2),
+                "Company pays": round(company_pays_zone, 2),
+                "Customer pays": round(customer_pays_zone, 2),
+                "Avg customer pays (per order)": round(customer_pays_zone / n, 2),
+                "Avg company pays (per order)": round(company_pays_zone / n, 2),
+                "Avg order value": round(gz["Total sales"].sum() / n, 2),
+                "Customer pays %": round((customer_pays_zone / new_cost_zone * 100) if new_cost_zone else 0, 1),
+            })
+    zone_df = pd.DataFrame(zone_rows)
+
+    return summary_full, detail, zone_df
