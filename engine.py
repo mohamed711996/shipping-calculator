@@ -432,7 +432,7 @@ def analyze_old_data(couriers, df, scenarios=(0.009, 0.008, 0.003)):
     summary_full = pd.concat([summary, totals], ignore_index=True)
 
     # ---- Zone summary (customer pays average per zone)
-    detail["Zone"] = detail["State"].str.split(" (").str[0].map(ZONE_MAP).fillna("Other")
+    detail["Zone"] = detail["State"].str.split(" (", regex=False).str[0].map(ZONE_MAP).fillna("Other")
     zone_rows = []
     for zone, gz in detail.groupby("Zone"):
         n = len(gz)
